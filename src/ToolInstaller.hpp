@@ -14,11 +14,15 @@ class ToolInstaller final : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(int progress READ progress NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString appState READ appState NOTIFY updatesChanged)
+    Q_PROPERTY(QString appRelease READ appRelease NOTIFY updatesChanged)
     Q_PROPERTY(QString ytRelease READ ytRelease NOTIFY updatesChanged)
     Q_PROPERTY(QString ffRelease READ ffRelease NOTIFY updatesChanged)
     Q_PROPERTY(QString ytState READ ytState NOTIFY updatesChanged)
     Q_PROPERTY(QString ffState READ ffState NOTIFY updatesChanged)
 public:
+    QString appState() const { return m_app.state; }
+    QString appRelease() const { return m_app.release; }
     QString ytRelease() const { return m_yt.release; }
     QString ffRelease() const { return m_ff.release; }
     QString ytState() const { return m_yt.state; }
@@ -49,8 +53,10 @@ private:
         QString path,state,release;
         int generation=0;
     };
-    Update m_yt,m_ff;
+    Update m_yt,m_ff,m_app;
     void check(Update &item);
+    void checkAppReleasePage();
+    void compareAppTag(const QString &tag);
     void publish(Update &item,const QString &state);
     void compareRelease(Update &item,const QByteArray &json);
     static QString compareVersion(bool yt,const QString &output,const QString &latest);

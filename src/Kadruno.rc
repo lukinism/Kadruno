@@ -1,8 +1,8 @@
 #include <windows.h>
 1 ICON "Kadruno.ico"
 1 VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION KADRUNO_VERSION_MAJOR,KADRUNO_VERSION_MINOR,KADRUNO_VERSION_PATCH,0
+ PRODUCTVERSION KADRUNO_VERSION_MAJOR,KADRUNO_VERSION_MINOR,KADRUNO_VERSION_PATCH,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -11,11 +11,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Kadruno - Video & Audio Downloader\0"
-            VALUE "FileVersion", "0.1.0\0"
+            VALUE "FileVersion", KADRUNO_VERSION
             VALUE "InternalName", "Kadruno\0"
             VALUE "OriginalFilename", "Kadruno.exe\0"
             VALUE "ProductName", "Kadruno\0"
-            VALUE "ProductVersion", "0.1.0\0"
+            VALUE "ProductVersion", KADRUNO_VERSION
         END
     END
     BLOCK "VarFileInfo"

@@ -7,6 +7,34 @@
 class ToolInstallerTest: public QObject {
     Q_OBJECT
 private slots:
+    void appReleaseVersions() {
+        QCoreApplication::setApplicationVersion("0.9.0");
+        ToolInstaller i;
+        auto check=[&](QString tag,bool draft=false,bool pre=false) {
+            const QJsonObject data{{"tag_name",tag},{"draft",draft},{"prerelease",pre}};
+            i.compareRelease(i.m_app,QJsonDocument(data).toJson());
+            return i.appState();
+        };
+        QCOMPARE(check("v0.9.0"),QString("current"));
+        QCOMPARE(check("0.9"),QString("current"));
+        QCOMPARE(check("v0.8.99"),QString("current"));
+        QCOMPARE(check("v0.10.0"),QString("update"));
+        QCOMPARE(i.appRelease(),QString("v0.10.0"));
+        QCOMPARE(check("1.0.0"),QString("update"));
+        QCOMPARE(check("v2.0.0",true),QString("unknown"));
+        QCOMPARE(check("v2.0.0",false,true),QString("unknown"));
+        QCOMPARE(check("v2.0.0-rc.1"),QString("unknown"));
+        QCOMPARE(check("bad"),QString("unknown"));
+    }
+    void networkAppRelease() {
+        if (qEnvironmentVariable("KADRUNO_NETWORK_TEST")!="1") QSKIP("Live network test is opt-in");
+        QCoreApplication::setApplicationVersion(KADRUNO_VERSION);
+        ToolInstaller i;
+        i.checkUpdates();
+        QTRY_VERIFY_WITH_TIMEOUT(i.appState()!="checking",30000);
+        qInfo()<<i.appRelease()<<i.appState();
+        QVERIFY(i.appState()=="current" || i.appState()=="update");
+    }
     void updateStates();
     void networkUpdates();
     void parsesYtChecksum();

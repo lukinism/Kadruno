@@ -1,17 +1,27 @@
 #include "FormatSelector.hpp"
 #include <QJsonArray>
 #include <QJsonValue>
-#include <QSet>
+#include <QRegularExpression>
 #include <algorithm>
 
 namespace {
 QString value(const QJsonObject &o, const char *key) { return o.value(QLatin1String(key)).toString(); }
 bool hasVideo(const QJsonObject &f) { const auto c=value(f,"vcodec"); return !c.isEmpty() && c!="none"; }
 bool hasAudio(const QJsonObject &f) { const auto c=value(f,"acodec"); return !c.isEmpty() && c!="none"; }
-QString labelLanguage(const QJsonObject &f) {
+double streamRate(const QJsonObject &f,bool video) {
+    const double rate=f.value(video ? "vbr" : "abr").toDouble();
+    if (rate>0) return rate;
+    const double total=f.value("tbr").toDouble();
+    if (!hasVideo(f) || !hasAudio(f)) return std::max(0.0,total);
+    const double other=f.value(video ? "abr" : "vbr").toDouble();
+    return other>0 && total>other ? total-other : 0;
+}
+QString trackName(const QJsonObject &f) {
     QString language=value(f,"language");
     QString note=value(f,"format_note");
-    if (language.isEmpty()) language=QStringLiteral("Не указан");
+    static const QRegularExpression quality("^(?:low|medium|high)(?:\\s*,\\s*|$)",QRegularExpression::CaseInsensitiveOption);
+    note.remove(quality);
+    if (language.isEmpty()) language=QStringLiteral("Язык не указан");
     return note.isEmpty() ? language : language+QStringLiteral(" · ")+note;
 }
 }
@@ -21,7 +31,13 @@ qint64 FormatSelector::estimatedBytes(const QJsonObject &f, double duration) {
     if (size>0) return size;
     const auto approximate=f.value("filesize_approx").toVariant().toLongLong();
     if (approximate>0) return approximate;
-    const double bitrate=f.value("tbr").toDouble();
+    double bitrate=f.value("tbr").toDouble();
+    if (bitrate<=0) {
+        const double video=hasVideo(f) ? streamRate(f,true) : 0;
+        const double audio=hasAudio(f) ? streamRate(f,false) : 0;
+        if ((hasVideo(f) && !video) || (hasAudio(f) && !audio)) return 0;
+        bitrate=video+audio;
+    }
     return bitrate>0 && duration>0 ? qint64(bitrate*1000.0/8.0*duration) : 0;
 }
 
@@ -42,12 +58,15 @@ QVariantList FormatSelector::videos(const QJsonObject &info) {
                  bytes>0?QStringLiteral(" · ~%1 MB").arg(qRound64(bytes/1048576.0)):QString());
         result.append(QVariantMap{{"id",value(f,"format_id")},{"label",label},
             {"height",height},{"fps",fps},{"codec",codec},{"ext",ext},
+            {"bitrate",streamRate(f,true)},{"audioRate",hasAudio(f)?streamRate(f,false):0},
+            {"audioCodec",value(f,"acodec")},{"language",value(f,"language")},
             {"bytes",bytes},{"hasAudio",hasAudio(f)}});
     }
-    std::sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){
+    std::stable_sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){
         const auto x=a.toMap(),y=b.toMap();
         if (x.value("height")!=y.value("height")) return x.value("height").toInt()>y.value("height").toInt();
-        return x.value("fps").toInt()>y.value("fps").toInt();
+        if (x.value("fps")!=y.value("fps")) return x.value("fps").toInt()>y.value("fps").toInt();
+        return x.value("bitrate").toDouble()>y.value("bitrate").toDouble();
     });
     return result;
 }
@@ -65,12 +84,16 @@ QVariantList FormatSelector::audios(const QJsonObject &info) {
             language.startsWith("ru-",Qt::CaseInsensitive)) &&
             (note.contains("original") || note.contains(QStringLiteral("оригин")));
         const QString label=QStringLiteral("%1 · %2 · %3%4")
-            .arg(labelLanguage(f),value(f,"acodec"),value(f,"format_id"),
+            .arg(trackName(f),value(f,"acodec"),value(f,"format_id"),
                  bytes>0?QStringLiteral(" · ~%1 MB").arg(qRound64(bytes/1048576.0)):QString());
         result.append(QVariantMap{{"id",value(f,"format_id")},{"label",label},
+            {"track",trackName(f)},{"bitrate",streamRate(f,false)},{"channels",f.value("audio_channels").toInt()},
             {"language",language},{"codec",value(f,"acodec")},{"bytes",bytes},
             {"note",value(f,"format_note")},{"originalRussian",originalRussian}});
     }
+    std::stable_sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){
+        return a.toMap().value("bitrate").toDouble()>b.toMap().value("bitrate").toDouble();
+    });
     return result;
 }
 

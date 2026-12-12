@@ -72,6 +72,13 @@ ApplicationWindow {
 
     readonly property string updateNames: [installer.ytState === "update" ? "yt-dlp" : "",
                                             installer.ffState === "update" ? "FFmpeg" : ""].filter(name => name.length).join(" и ")
+    property string dismissedApp: ""
+    readonly property bool appAvailable: installer.appState === "update"
+    readonly property bool showAppUpdate: appAvailable && dismissedApp !== installer.appRelease
+    readonly property string releaseUrl: "https://github.com/lukinism/Kadruno/releases/tag/" + installer.appRelease
+    function openAppRelease() {
+        if (appAvailable && Qt.openUrlExternally(releaseUrl)) dismissedApp=installer.appRelease
+    }
     property string dismissedYt: "-"
     property string dismissedFf: "-"
     readonly property bool unseenUpdate: (installer.ytState === "update" && dismissedYt !== installer.ytRelease) ||
@@ -108,29 +115,57 @@ ApplicationWindow {
         }
         return result.length ? result : [{label:"—",value:-1}]
     }
-    function formatOptions() {
-        const result=[]
-        for (const f of backend.videoFormats) {
-            if (f.height === qualityChoice.currentValue && f.fps === fpsChoice.currentValue)
-                result.push({label:f.ext.toUpperCase()+" · "+f.codec+" · "+f.id,value:f.id})
+    // The backend orders each group by descending bitrate. Keep the exact
+    // stream ID even when two streams have the same displayed rate.
+    function streamGroups(formats, video) {
+        const groups=[]
+        for (const f of formats) {
+            if (video && (f.height !== qualityChoice.currentValue || f.fps !== fpsChoice.currentValue)) continue
+            const label=video ? [f.ext.toUpperCase(),f.codec,f.hasAudio ? f.audioCodec : "",f.language].filter(Boolean).join(" · ")
+                              : f.track + (f.channels ? " · " + f.channels + " кан." : "")
+            let group=groups.find(g => g.label === label)
+            if (!group) {
+                group={label:label,value:f.id,streams:[],originalRussian:f.originalRussian}
+                groups.push(group)
+            }
+            group.streams.push(f)
         }
-        return result.length ? result : [{label:"—",value:""}]
+        return groups.length ? groups : [{label:video ? "—" : "Дорожки не найдены",value:"",streams:[]}]
+    }
+    function rateLabel(kbps) {
+        if (!(kbps>0)) return "Не указан"
+        if (kbps>=1000) return Number((kbps/1000).toFixed(3)).toString().replace(".",",")+" Мбит/с"
+        return Number(kbps.toFixed(1)).toString().replace(".",",")+" Кбит/с"
+    }
+    function rateOptions(group, audio) {
+        const streams=group?.streams || []
+        if (!streams.length) return [{label:"—",value:""}]
+        const best=streams[0]
+        const result=[{label:"Авто · "+rateLabel(best.bitrate)+(audio ? " · "+best.codec : ""),value:"",stream:best}]
+        for (const f of streams)
+            result.push({label:rateLabel(f.bitrate)+(audio ? " · "+f.codec : "")+" · "+f.id,value:f.id,stream:f})
+        return result
     }
     function currentVideo() {
-        for (const f of backend.videoFormats) {
-            if (f.id === formatChoice.currentValue && f.height === qualityChoice.currentValue && f.fps === fpsChoice.currentValue)
-                return f
-        }
-        return null
+        return videoRate.model?.[videoRate.currentIndex]?.stream || null
     }
+    readonly property bool integratedAudio: !!currentVideo()?.hasAudio
     function audioOptions() {
-        const video=currentVideo()
-        if (!video) return [{label:"После анализа ссылки",value:""}]
-        if (video.hasAudio) return [{label:"Встроенная дорожка",value:""}]
-        const result=[]
-        for (const a of backend.audioFormats)
-            result.push({label:a.label,value:a.id,originalRussian:a.originalRussian})
-        return result.length ? result : [{label:"Дорожки не найдены",value:""}]
+        if (!backend.videoFormats.length) return [{label:"После анализа ссылки",value:""}]
+        if (integratedAudio) return [{label:"Встроенная дорожка",value:""}]
+        return streamGroups(backend.audioFormats,false)
+    }
+    function currentAudio() {
+        return audioRate.model?.[audioRate.currentIndex]?.stream || null
+    }
+    function estimatedSize() {
+        const v=currentVideo()
+        const a=currentAudio()
+        if (!v || !v.bytes || (!v.hasAudio && !a?.bytes)) return "Размер неизвестен"
+        const size=v.bytes+(v.hasAudio ? 0 : a.bytes)
+        const unit=size>=1e9 ? 1e9 : size>=1e6 ? 1e6 : 1e3
+        return "≈ "+(size/unit).toLocaleString(Qt.locale("ru_RU"),"f",unit===1e9 ? 2 : 1)
+               +(unit===1e9 ? " ГБ" : unit===1e6 ? " МБ" : " КБ")
     }
     function pickRussian() {
         russianMissing=false
@@ -308,8 +343,8 @@ ApplicationWindow {
         textRole: "label"
         valueRole: "value"
         font.pixelSize: 15
-        leftPadding: 15
-        rightPadding: 50
+        leftPadding: 12
+        rightPadding: 36
         enabled: true
         background: Rectangle {
             radius: 11
@@ -320,8 +355,6 @@ ApplicationWindow {
             Behavior on border.color { ColorAnimation { duration: 120 } }
         }
         contentItem: Text {
-            leftPadding: combo.leftPadding
-            rightPadding: combo.rightPadding
             text: combo.displayText
             color: combo.enabled ? window.ink : window.disabledInk
             font: combo.font
@@ -434,7 +467,7 @@ ApplicationWindow {
                 Rectangle {
                     anchors.top: parent.top; anchors.right: parent.right
                     width: 9; height: 9; radius: 5; color: window.accent
-                    visible: window.updateNames.length > 0
+                    visible: window.appAvailable || window.updateNames.length > 0
                 }
                 ToolTip.visible: hovered; ToolTip.text: "Настройки"
             }
@@ -604,7 +637,7 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; spacing: 18
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    Layout.fillWidth: true; Layout.preferredWidth: 145; spacing: 6
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "monitor"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
@@ -613,7 +646,7 @@ ApplicationWindow {
                     StyledCombo { id: qualityChoice; Layout.fillWidth: true; model: window.qualityOptions(); enabled: backend.videoFormats.length > 0 }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    Layout.fillWidth: true; Layout.preferredWidth: 110; spacing: 6
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "film"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
@@ -622,38 +655,67 @@ ApplicationWindow {
                     StyledCombo { id: fpsChoice; Layout.fillWidth: true; model: window.fpsOptions(); enabled: backend.videoFormats.length > 0 }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    Layout.fillWidth: true; Layout.preferredWidth: 300; spacing: 6
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "videoFile"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                         Label { text: "Формат"; color: window.muted; font.pixelSize: 15 }
                     }
-                    StyledCombo { id: formatChoice; Layout.fillWidth: true; model: window.formatOptions(); enabled: backend.videoFormats.length > 0 }
+                    StyledCombo { id: formatChoice; Layout.fillWidth: true; model: window.streamGroups(backend.videoFormats,true); onModelChanged: currentIndex=0; enabled: backend.videoFormats.length > 0 }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 245; spacing: 6
+                    Label { text: "Битрейт видео"; color: window.muted; font.pixelSize: 15 }
+                    StyledCombo {
+                        id: videoRate
+                        Layout.fillWidth: true
+                        model: window.rateOptions(formatChoice.model?.[formatChoice.currentIndex],false)
+                        enabled: count>1
+                        onModelChanged: currentIndex=0
+                    }
                 }
             }
             Item { Layout.preferredHeight: 1 }
 
             RowLayout {
-                Layout.fillWidth: true
-                RowLayout {
-                    spacing: 8
-                    UiIcon { name: "music"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                    Label { text: "Аудиодорожка"; color: window.muted; font.pixelSize: 15 }
+                Layout.fillWidth: true; spacing: 18
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 500; spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        UiIcon { name: "music"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                        Label { text: "Аудиодорожка"; color: window.muted; font.pixelSize: 15 }
+                        Item { Layout.fillWidth: true }
+                        StyledCheckBox {
+                            id: preferRussian
+                            text: "Предпочитать русский оригинал"
+                            font.pixelSize: 12
+                            enabled: !window.integratedAudio
+                            onCheckedChanged: window.pickRussian()
+                        }
+                    }
+                    StyledCombo {
+                        id: audioChoice
+                        Layout.fillWidth: true
+                        model: window.audioOptions()
+                        enabled: !!window.currentVideo() && !window.integratedAudio && backend.audioFormats.length > 0
+                        onModelChanged: { currentIndex=0; Qt.callLater(window.pickRussian) }
+                    }
                 }
-                Item { Layout.fillWidth: true }
-                StyledCheckBox {
-                    id: preferRussian
-                    text: "Предпочитать русский оригинал"
-                    font.pixelSize: 12
-                    onCheckedChanged: window.pickRussian()
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 285; spacing: 6
+                    Layout.alignment: Qt.AlignBottom
+                    Label { text: "Битрейт аудио"; color: window.muted; font.pixelSize: 15 }
+                    StyledCombo {
+                        id: audioRate
+                        Layout.fillWidth: true
+                        model: window.integratedAudio
+                               ? [{label:window.rateLabel(window.currentVideo()?.audioRate),value:""}]
+                               : window.rateOptions(audioChoice.model?.[audioChoice.currentIndex],true)
+                        enabled: !window.integratedAudio && count>1
+                        onModelChanged: currentIndex=0
+                    }
                 }
-            }
-            StyledCombo {
-                id: audioChoice
-                Layout.fillWidth: true
-                model: window.audioOptions()
-                enabled: !!window.currentVideo() && !window.currentVideo().hasAudio && backend.audioFormats.length > 0
-                onCountChanged: window.pickRussian()
             }
             Label {
                 visible: window.russianMissing
@@ -666,6 +728,13 @@ ApplicationWindow {
                 spacing: 8
                 FolderIcon { Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                 Label { text: "Папка сохранения"; color: window.muted; font.pixelSize: 15 }
+                Item { Layout.fillWidth: true }
+                Label {
+                    id: estimatedSizeLabel
+                    visible: !!window.currentVideo()
+                    text: window.estimatedSize()
+                    color: window.accentInk; font.pixelSize: 14; font.weight: Font.DemiBold
+                }
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 18
@@ -694,7 +763,7 @@ ApplicationWindow {
                     Layout.preferredWidth: 190; Layout.preferredHeight: 48
                     text: "Скачать"; font.pixelSize: 16; font.bold: true
                     enabled: urlInput.text.trim() === backend.video.sourceUrl && !!window.currentVideo() && (!window.russianMissing || window.currentVideo().hasAudio) &&
-                             (window.currentVideo().hasAudio || (backend.audioFormats.length > 0 && audioChoice.currentValue))
+                             (window.currentVideo().hasAudio || !!window.currentAudio())
                     palette.buttonText: "white"
                     contentItem: Item {
                         opacity: downloadButton.enabled ? 1 : 0.9
@@ -713,7 +782,7 @@ ApplicationWindow {
                             GradientStop { position: 1; color: downloadButton.hovered ? window.primaryHover : window.primary }
                         }
                     }
-                    onClicked: backend.enqueue(window.currentVideo().id, window.currentVideo().hasAudio ? "" : audioChoice.currentValue)
+                    onClicked: backend.enqueue(window.currentVideo().id, window.currentVideo().hasAudio ? "" : window.currentAudio().id)
                 }
             }
             Label {
@@ -838,7 +907,16 @@ ApplicationWindow {
                                         Layout.fillWidth: true; Layout.preferredHeight: 7
                                         from: 0; to: 100; value: taskCard.modelData.task.progress || 0
                                         background: Rectangle { radius: 4; color: window.inset }
-                                        contentItem: Rectangle { implicitHeight: 7; radius: 4; color: window.accent; width: taskProgress.visualPosition * taskProgress.width }
+                                        contentItem: Item {
+                                            implicitHeight: 7
+                                            Rectangle {
+                                                objectName: "taskProgressFill"
+                                                width: parent.width * taskProgress.position
+                                                height: parent.height
+                                                radius: 4
+                                                color: window.accent
+                                            }
+                                        }
                                     }
                                     Label {
                                         visible: !!taskCard.modelData.task.error
@@ -1146,26 +1224,33 @@ ApplicationWindow {
         anchors.margins: 18
         z: 100
         width: 336; height: 82; radius: 14
-        visible: window.unseenUpdate && !settingsPopup.visible && !installer.busy
+        visible: !settingsPopup.visible && (window.showAppUpdate || (window.unseenUpdate && !installer.busy))
         color: updateLink.hovered ? window.accentHover : window.accentSoft
         border.color: window.accentLine
         Button {
             id: updateLink
             anchors.fill: parent; anchors.rightMargin: 42
             background: Item {}
-            Accessible.name: "Обновить " + window.updateNames
+            Accessible.name: window.showAppUpdate ? "Открыть Kadruno " + installer.appRelease + " на GitHub" : "Обновить " + window.updateNames
             contentItem: Column {
                 leftPadding: 12; topPadding: 8; spacing: 5
-                Label { text: "Доступно обновление"; color: window.ink; font.pixelSize: 15; font.bold: true }
-                Label { text: window.updateNames + "  ·  Открыть настройки →"; color: window.accentInk; font.pixelSize: 13 }
+                Label { text: window.showAppUpdate ? "Обновление Kadruno " + installer.appRelease : "Доступно обновление"; color: window.ink; font.pixelSize: 15; font.bold: true }
+                Label { text: window.showAppUpdate ? "Открыть выпуск на GitHub →" : window.updateNames + "  ·  Открыть настройки →"; color: window.accentInk; font.pixelSize: 13 }
             }
-            onClicked: settingsPopup.open()
+            onClicked: {
+                if (window.showAppUpdate) window.openAppRelease()
+                else settingsPopup.open()
+            }
         }
         ToolButton {
+            id: dismissUpdateButton
             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5
             text: "×"; font.pixelSize: 19; palette.buttonText: window.accentInk
             Accessible.name: "Скрыть уведомление"
-            onClicked: window.dismissUpdates()
+            onClicked: {
+                if (window.showAppUpdate) window.dismissedApp=installer.appRelease
+                else window.dismissUpdates()
+            }
         }
     }
 
@@ -1184,7 +1269,30 @@ ApplicationWindow {
         ColumnLayout {
             id: settingsBody
             anchors.fill: parent; anchors.margins: 18; spacing: 9
-            Label { text: "Настройки инструментов"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            Label { text: "Настройки и обновления"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    color: window.ink
+                    text: "Kadruno " + Qt.application.version
+                    font.pixelSize: 14; font.weight: Font.DemiBold
+                }
+                Label {
+                    visible: !window.appAvailable
+                    color: installer.appState === "current" ? window.success : window.muted
+                    text: installer.appState === "current" ? "Последняя версия"
+                          : installer.appState === "checking" ? "Проверка…"
+                          : "Версию не удалось проверить"
+                }
+                DialogButton {
+                    id: appReleaseButton
+                    visible: window.appAvailable
+                    text: installer.appRelease + " на GitHub ↗"
+                    onClicked: window.openAppRelease()
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
             Label { text: backend.resolvedYtDlpPath ? "yt-dlp · установлен" : "yt-dlp · не найден"; color: window.muted }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
@@ -1259,7 +1367,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 DialogButton {
                     text: "Проверить обновления"
-                    enabled: !installer.busy && installer.ytState !== "checking" && installer.ffState !== "checking"
+                    enabled: !installer.busy && installer.appState !== "checking" && installer.ytState !== "checking" && installer.ffState !== "checking"
                     onClicked: installer.checkUpdates()
                 }
                 Item { Layout.fillWidth: true }

@@ -6,6 +6,19 @@ class FormatSelectorTest: public QObject {
     Q_OBJECT
 private slots:
     void selectsExactAudioId();
+    void bitrateAndSize() {
+        const auto info=QJsonDocument::fromJson(R"({"duration":100,"formats":[
+          {"format_id":"combined","vcodec":"avc1","acodec":"aac","tbr":3128,"abr":128},
+          {"format_id":"unknown","vcodec":"avc1","acodec":"aac","tbr":1100},
+          {"format_id":"audio","vcodec":"none","acodec":"opus","abr":160}
+        ]})").object();
+        const auto video=FormatSelector::videos(info);
+        QCOMPARE(video.first().toMap().value("bitrate").toDouble(),3000.0);
+        QCOMPARE(video.first().toMap().value("audioRate").toDouble(),128.0);
+        QCOMPARE(video.last().toMap().value("bitrate").toDouble(),0.0);
+        QCOMPARE(FormatSelector::select(info,"combined","audio").estimatedBytes,39100000);
+        QCOMPARE(FormatSelector::audios(info).first().toMap().value("bytes").toLongLong(),2000000);
+    }
     void rejectsUnavailableAudio();
     void excludesAudioOnlyFromVideo();
     void marksOnlyExplicitRussianOriginal();

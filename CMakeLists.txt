@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Kadruno VERSION 0.1.0 LANGUAGES CXX)
+project(Kadruno VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +14,11 @@ set(MEDIA_BACKEND_SOURCES
 qt_add_executable(Kadruno src/main.cpp ${MEDIA_BACKEND_SOURCES}
     src/ToolInstaller.hpp src/ToolInstaller.cpp
 )
+target_compile_definitions(Kadruno PRIVATE
+    KADRUNO_VERSION="${PROJECT_VERSION}"
+    KADRUNO_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    KADRUNO_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    KADRUNO_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 if(WIN32)
   target_sources(Kadruno PRIVATE src/Kadruno.rc)
   target_include_directories(Kadruno PRIVATE src)
@@ -39,6 +44,7 @@ if(BUILD_TESTING)
   add_test(NAME format_selector_test COMMAND format_selector_test)
   qt_add_executable(tool_installer_test tests/ToolInstallerTest.cpp src/ToolInstaller.hpp src/ToolInstaller.cpp)
   target_include_directories(tool_installer_test PRIVATE src)
+  target_compile_definitions(tool_installer_test PRIVATE KADRUNO_VERSION="${PROJECT_VERSION}")
   target_link_libraries(tool_installer_test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
   add_test(NAME tool_installer_test COMMAND tool_installer_test)
   qt_add_executable(thumbnail_selector_test tests/ThumbnailSelectorTest.cpp src/ThumbnailSelector.hpp src/ThumbnailSelector.cpp)

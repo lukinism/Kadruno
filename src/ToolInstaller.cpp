@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QVersionNumber>
 
 namespace {
 constexpr auto ytChecksumUrl="https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
@@ -65,7 +66,7 @@ void ToolInstaller::request(const QUrl &url,Phase phase) {
     request.setTransferTimeout(45000);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
-    request.setRawHeader("User-Agent","Kadruno/0.1");
+    request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
     request.setRawHeader("Accept","application/octet-stream, text/plain, */*");
     m_reply=m_network.get(request);
     m_idleTimer.start();
@@ -287,6 +288,7 @@ void ToolInstaller::setToolPaths(const QString &yt,const QString &ff) {
 }
 
 void ToolInstaller::checkUpdates() {
+    if (m_app.state!="checking") check(m_app);
     if (busy()) return;
     for (auto *item:{&m_yt,&m_ff})
         if (item->state!="checking") check(*item);
@@ -294,26 +296,71 @@ void ToolInstaller::checkUpdates() {
 
 void ToolInstaller::check(Update &item) {
     const int generation=++item.generation;
-    if (item.path.isEmpty()) {publish(item,{});return;}
+    const bool app=&item==&m_app;
+    if (!app && item.path.isEmpty()) {publish(item,{});return;}
     publish(item,"checking");
     const bool yt=&item==&m_yt;
-    const QString endpoint=yt ? "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+    const QString endpoint=app ? "https://api.github.com/repos/lukinism/Kadruno/releases/latest"
+                               : yt ? "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
                               : "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest";
     QNetworkRequest request{QUrl(endpoint)};
-    request.setRawHeader("User-Agent","Kadruno/0.1");
+    request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
     request.setTransferTimeout(15000);
     auto reply=m_network.get(request);
     connect(reply,&QNetworkReply::finished,this,[this,&item,reply,generation]{
         reply->deleteLater();
         if (item.generation!=generation) return;
-        if (reply->error()!=QNetworkReply::NoError) {publish(item,"unknown");return;}
+        if (reply->error()!=QNetworkReply::NoError) {
+            if (&item==&m_app) checkAppReleasePage();
+            else publish(item,"unknown");
+            return;
+        }
         compareRelease(item,reply->readAll());
     });
+}
+
+void ToolInstaller::checkAppReleasePage() {
+    // The public API may be rate-limited on a shared connection.
+    QNetworkRequest request{QUrl("https://github.com/lukinism/Kadruno/releases/latest")};
+    request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
+    request.setTransferTimeout(15000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
+    auto reply=m_network.head(request);
+    connect(reply,&QNetworkReply::finished,this,[this,reply]{
+        reply->deleteLater();
+        const QString prefix="/lukinism/Kadruno/releases/tag/";
+        const auto path=reply->url().path();
+        if (reply->error()!=QNetworkReply::NoError || !path.startsWith(prefix,Qt::CaseInsensitive)) {
+            publish(m_app,"unknown");
+            return;
+        }
+        compareAppTag(path.mid(prefix.size()));
+    });
+}
+
+void ToolInstaller::compareAppTag(const QString &tag) {
+    static const QRegularExpression stable(R"(^[vV]?([0-9]+(?:\.[0-9]+){1,3})$)");
+    const auto match=stable.match(tag);
+    const auto local=QVersionNumber::fromString(QCoreApplication::applicationVersion());
+    const auto remote=QVersionNumber::fromString(match.captured(1));
+    if (!match.hasMatch() || local.isNull() || remote.isNull() ||
+        remote.segmentCount()!=match.captured(1).count('.')+1) {
+        publish(m_app,"unknown");
+        return;
+    }
+    m_app.release=tag;
+    publish(m_app,remote.normalized()>local.normalized() ? "update" : "current");
 }
 
 void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
     const bool yt=&item==&m_yt;
     const auto release=QJsonDocument::fromJson(json).object();
+    if (&item==&m_app) {
+        if (release.value("draft").toBool(true) || release.value("prerelease").toBool(true))
+            publish(item,"unknown");
+        else compareAppTag(release.value("tag_name").toString());
+        return;
+    }
     const QString assetName=yt ? "yt-dlp.exe" : ffArchiveName;
     QString digest,version;
     for (const auto &entry:release.value("assets").toArray()) {

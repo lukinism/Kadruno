@@ -11,7 +11,7 @@ int main(int argc,char *argv[]) {
     QApplication app(argc,argv);
     Profile::initialize();
     QApplication::setApplicationDisplayName("Kadruno — Video & Audio Downloader");
-    QApplication::setApplicationVersion("0.1.0");
+    QApplication::setApplicationVersion(KADRUNO_VERSION);
     QApplication::setWindowIcon(QIcon(":/qt/qml/Kadruno/qml/Kadruno.png"));
     QQuickStyle::setStyle("Basic");
     MediaBackend backend;
@@ -30,6 +30,7 @@ int main(int argc,char *argv[]) {
         syncTools();
     });
     refresh.start(6*60*60*1000);
+    installer.checkUpdates();
     syncTools();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("backend",&backend);

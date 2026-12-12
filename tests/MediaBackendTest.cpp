@@ -6,6 +6,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QQuickItem>
 #include <QFontDatabase>
 #include <QSqlQuery>
 #include <QSettings>
@@ -34,6 +35,78 @@ private slots:
     void cleanup() {
         QVERIFY(QFile::remove(dbPath+"/kadruno.sqlite"));
         QDir().rmdir(dbPath);
+    }
+    void applicationUpdateToast() {
+        QCoreApplication::setApplicationVersion("0.1.0");
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto window=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto context=qmlContext(window);
+        auto toast=context->objectForName("updateToast");
+        auto dismiss=context->objectForName("dismissUpdateButton");
+        auto settings=context->objectForName("settingsPopup");
+        auto release=context->objectForName("appReleaseButton");
+        QVERIFY(toast && dismiss && settings && release);
+        const QByteArray newer=R"({"tag_name":"v0.2.0","draft":false,"prerelease":false})";
+        installer.compareRelease(installer.m_app,newer);
+        QVERIFY(toast->property("visible").toBool());
+        QCOMPARE(window->property("releaseUrl").toString(),QString("https://github.com/lukinism/Kadruno/releases/tag/v0.2.0"));
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            backend.m_folder="D:/Downloads";
+            emit backend.settingsChanged();
+            QTest::qWait(250);
+            QVERIFY(window->grabWindow().save(previews+"/app-update.png"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(dismiss,"clicked"));
+        QVERIFY(!toast->property("visible").toBool());
+        installer.publish(installer.m_app,"checking");
+        installer.compareRelease(installer.m_app,newer);
+        QVERIFY(!toast->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(settings,"open"));
+        QTRY_VERIFY(release->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(settings,"close"));
+        installer.publish(installer.m_app,"checking");
+        installer.compareRelease(installer.m_app,R"({"tag_name":"v0.3.0","draft":false,"prerelease":false})");
+        QTRY_VERIFY(toast->property("visible").toBool());
+        installer.publish(installer.m_yt,"update");
+        QVERIFY(QMetaObject::invokeMethod(dismiss,"clicked"));
+        QVERIFY(toast->property("visible").toBool());
+        QVERIFY(!window->property("showAppUpdate").toBool());
+    }
+    void progressBarTracksPercentage() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto window=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        backend.enqueueUrl("https://example.org/video");
+        auto findFill=[window]() -> QQuickItem * {
+            QList<QQuickItem *> items{window->contentItem()};
+            while (!items.isEmpty()) {
+                auto item=items.takeLast();
+                if (item->objectName()=="taskProgressFill") return item;
+                items.append(item->childItems());
+            }
+            return nullptr;
+        };
+        for (const double percent : {0.0,25.0,62.5,100.0}) {
+            backend.updateTask(0,{{"progress",percent}});
+            // The queue can recreate the delegate when the task model changes.
+            QTRY_VERIFY_WITH_TIMEOUT(findFill() && findFill()->parentItem()->width()>0,2000);
+            auto fill=findFill();
+            QCOMPARE(fill->width(),fill->parentItem()->width()*percent/100);
+        }
     }
     void themeSwitchAndPersistence() {
         QSettings().remove("darkTheme");
@@ -255,7 +328,63 @@ private slots:
         QTRY_VERIFY(!backend.analyzing());
         QVERIFY2(backend.error().isEmpty(),qPrintable(backend.error()));
         QTRY_COMPARE(formats->property("count").toInt(),2);
+        auto videoRate=context->objectForName("videoRate");
+        auto audioRate=context->objectForName("audioRate");
+        auto size=context->objectForName("estimatedSizeLabel");
+        QVERIFY(videoRate && audioRate && size);
+        QCOMPARE(videoRate->property("count").toInt(),3);
+        QCOMPARE(audioRate->property("count").toInt(),3);
+        QVERIFY(videoRate->property("displayText").toString().contains("5 "));
+        QVERIFY(audioRate->property("displayText").toString().contains("192 "));
+        QVERIFY(size->property("text").toString().contains("64,9"));
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QCOMPARE(backend.tasks().last().toMap().value("videoId").toString(),QString("vHigh"));
+        QCOMPARE(backend.tasks().last().toMap().value("audioId").toString(),QString("aHigh"));
+        backend.removeTask(backend.tasks().last().toMap().value("id").toString());
+        videoRate->setProperty("currentIndex",2);
+        audioRate->setProperty("currentIndex",2);
+        QVERIFY(size->property("text").toString().contains("26,6"));
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QCOMPARE(backend.tasks().last().toMap().value("videoId").toString(),QString("vLow"));
+        QCOMPARE(backend.tasks().last().toMap().value("audioId").toString(),QString("aLow"));
+        backend.removeTask(backend.tasks().last().toMap().value("id").toString());
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            backend.m_folder="D:/Downloads";
+            emit backend.settingsChanged();
+            videoRate->setProperty("currentIndex",0);
+            audioRate->setProperty("currentIndex",0);
+            backend.m_queuePaused=false;
+            emit backend.queuePausedChanged();
+            auto sample=backend.urlTask("https://example.org/landscapes");
+            sample["title"]=QStringLiteral("Камчатка с высоты — Тихий океан");
+            sample["quality"]="1080p";
+            sample["ext"]="MP4";
+            sample["fps"]=60;
+            sample["state"]=QStringLiteral("Загрузка");
+            sample["progress"]=63;
+            sample["speed"]="8.4 MiB/s";
+            sample["eta"]="00:18";
+            backend.m_tasks.append(sample);
+            emit backend.tasksChanged();
+            win->resize(1080,760);
+            for (const bool dark:{true,false}) {
+                backend.setDarkTheme(dark);
+                QTest::qWait(300);
+                QVERIFY(win->grabWindow().save(previews+(dark?"/demo-dark.png":"/demo-light.png")));
+            }
+            backend.m_tasks.clear();
+            emit backend.tasksChanged();
+            backend.m_queuePaused=true;
+            emit backend.queuePausedChanged();
+            backend.setDarkTheme(true);
+            backend.m_folder=temp.path();
+            emit backend.settingsChanged();
+        }
         formats->setProperty("currentIndex",1);
+        QVERIFY(!audioRate->property("enabled").toBool());
+        QCOMPARE(size->property("text").toString(),QStringLiteral("Размер неизвестен"));
         const auto id=formats->property("currentValue").toString();
         QVERIFY(!id.isEmpty());
         QVERIFY(button->property("enabled").toBool());
@@ -266,6 +395,12 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
         QCOMPARE(backend.tasks().size(),1);
         QCOMPARE(backend.tasks().first().toMap().value("videoId").toString(),id);
+        QVERIFY(backend.tasks().first().toMap().value("audioId").toString().isEmpty());
+        formats->setProperty("currentIndex",0);
+        QTRY_VERIFY(audioRate->property("enabled").toBool());
+        QCOMPARE(videoRate->property("currentIndex").toInt(),0);
+        QCOMPARE(audioRate->property("currentIndex").toInt(),0);
+        QVERIFY(size->property("text").toString().contains("64,9"));
     }
     void shutdownDuringChannelDownload() {
         {
@@ -299,8 +434,11 @@ int main(int argc,char **argv) {
     }
 #endif
     if (app.arguments().contains("--dump-single-json")) {
-        puts(R"({"formats":[
-            {"format_id":"one","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"aac"},
+        puts(R"({"duration":100,"formats":[
+            {"format_id":"vLow","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":2000},
+            {"format_id":"vHigh","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":5000},
+            {"format_id":"aLow","vcodec":"none","acodec":"aac","abr":128,"language":"ru","format_note":"low, original"},
+            {"format_id":"aHigh","vcodec":"none","acodec":"opus","abr":192,"language":"ru","format_note":"medium, original"},
             {"format_id":"two","height":720,"fps":30,"ext":"mp4","vcodec":"av01","acodec":"aac"}
         ]})");
         return 0;
