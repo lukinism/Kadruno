@@ -74,7 +74,7 @@ $env:Path = "$qt\bin;$env:Path"
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix dist
+cmake --install build --config Release --prefix "$PWD/dist"
 .\dist\bin\Kadruno.exe
 ~~~
 
