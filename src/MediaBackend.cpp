@@ -1,0 +1,756 @@
+#include "Profile.hpp"
+#include "MediaBackend.hpp"
+#include "FormatSelector.hpp"
+#include "ThumbnailSelector.hpp"
+#include "ChannelPlan.hpp"
+#include <QGuiApplication>
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonParseError>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QSet>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QStorageInfo>
+#include <QUrl>
+#include <QUuid>
+
+namespace {
+QString defaultFolder() { return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation); }
+QString stateFolder() {
+    const QString path=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(path);
+    return path;
+}
+QString taskId(const QVariantMap &t) { return t.value("id").toString(); }
+QString channelTaskKey(const QString &folder,const QString &url) {
+    return QDir::cleanPath(folder).toCaseFolded()+QLatin1Char('|')+url;
+}
+
+bool historyEntry(const QVariantMap &task,bool includePaused) {
+    const QString state=task.value("state").toString();
+    return state=="Готово" || state=="Ошибка" || state=="Отменено" ||
+           (includePaused && state=="Приостановлено");
+}
+
+QString reportedPath(const QString &json) {
+    const auto value=QJsonDocument::fromJson(("["+json+"]").toUtf8()).array();
+    if (value.size()!=1) return {};
+    return QDir::fromNativeSeparators(value.first().toString());
+}
+
+// Only direct, regular media files in the original destination are eligible.
+QVariantMap fileRecord(const QString &folder,const QString &path) {
+    const QFileInfo file(path);
+    if (folder.isEmpty() || !file.isAbsolute() || !file.isFile() || file.isSymLink()
+        || !file.birthTime().isValid() || file.canonicalFilePath().isEmpty()) return {};
+    const auto root=QDir(folder).canonicalPath();
+    if (root.isEmpty() || root.startsWith("//") || root!=file.canonicalPath()) return {};
+    static const QRegularExpression media(
+        R"(\.(mp4|m4v|mkv|mov|avi|webm|flv|ts|m2ts|3gp|mpg|mpeg|ogv|m4a|aac|mp3|wav|ogg|opus|flac|mka|weba)(\.part)?$)",
+        QRegularExpression::CaseInsensitiveOption);
+    if (!media.match(file.fileName()).hasMatch()) return {};
+    return {{"path",file.canonicalFilePath()},{"size",QString::number(file.size())},
+            {"created",QString::number(file.birthTime().toMSecsSinceEpoch())},
+            {"modified",QString::number(file.lastModified().toMSecsSinceEpoch())}};
+}
+}
+
+MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::addDatabase("QSQLITE")) {
+    QSettings s;
+    m_darkTheme=s.value("darkTheme",true).toBool();
+    m_folder=s.value("downloadFolder",defaultFolder()).toString();
+    m_ytDlp=s.value("ytDlpPath").toString();
+    m_ffmpeg=s.value("ffmpegPath").toString();
+    m_queuePaused=s.value("queuePaused",false).toBool();
+    m_db.setDatabaseName(stateFolder()+"/"+Profile::databaseName());
+    if (m_db.open()) {
+        QSqlQuery q(m_db);
+        if (q.exec("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)"))
+            loadTasks();
+        else setError(QStringLiteral("Не удалось создать таблицу задач. ")+q.lastError().text());
+    } else setError(QStringLiteral("Не удалось открыть базу истории: ")+m_db.lastError().text());
+
+    m_analysisTimeout.setSingleShot(true);
+    m_analysisTimeout.setInterval(120000);
+    connect(&m_analysisTimeout,&QTimer::timeout,this,[this]{
+        setError(QStringLiteral("Анализ занимает слишком много времени.")); m_analysis.kill();
+    });
+    connect(&m_analysis,&QProcess::readyReadStandardOutput,this,[this]{
+        m_analysisOutput+=m_analysis.readAllStandardOutput();
+        if (m_analysisOutput.size()>32*1024*1024) {setError(QStringLiteral("Ответ слишком большой."));m_analysis.kill();}
+    });
+    connect(&m_analysis,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+        m_analysisTimeout.stop(); m_analyzing=false; emit analyzingChanged();
+        if (status!=QProcess::NormalExit || code!=0) {
+            if (m_error.isEmpty()) setError(QStringLiteral("Не удалось получить данные видео: ")+QString::fromUtf8(m_analysis.readAllStandardError()).left(500));
+            return;
+        }
+        QJsonParseError parseError;
+        const auto doc=QJsonDocument::fromJson(m_analysisOutput,&parseError);
+        if (!doc.isObject()) {setError(QStringLiteral("Некорректный ответ yt-dlp: ")+parseError.errorString());return;}
+        m_info=doc.object();
+        m_videos=FormatSelector::videos(m_info);
+        m_audios=FormatSelector::audios(m_info);
+        m_video={{"sourceUrl",m_analysis.arguments().last()},{"title",m_info.value("title").toString()},
+            {"uploader",m_info.value("uploader").toString()},
+            {"duration",FormatSelector::describeDuration(m_info.value("duration").toInt())},
+            {"extractor",m_info.value("extractor_key").toString()},
+            {"thumbnail",ThumbnailSelector::best(m_info)},
+            {"url",m_info.value("webpage_url").toString().isEmpty()?m_analysis.arguments().last():m_info.value("webpage_url").toString()}};
+        if (m_videos.isEmpty()) setError(QStringLiteral("Доступных видеоформатов не найдено."));
+        emit videoChanged();
+    });
+    connect(&m_analysis,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if (e==QProcess::FailedToStart) {
+            m_analysisTimeout.stop();m_analyzing=false;emit analyzingChanged();
+            setError(QStringLiteral("Не удалось запустить yt-dlp: ")+m_analysis.errorString());
+        }
+    });
+
+    m_channelTimeout.setSingleShot(true);
+    m_channelTimeout.setInterval(15*60*1000);
+    connect(&m_channelTimeout,&QTimer::timeout,this,[this]{
+        m_channelError=QStringLiteral("Получение списка видео заняло больше 15 минут.");
+        m_channel.kill();
+    });
+    connect(&m_channel,&QProcess::readyReadStandardOutput,this,[this]{
+        m_channelOutput+=m_channel.readAllStandardOutput();
+        if (m_channelOutput.size()>128*1024*1024) {
+            m_channelError=QStringLiteral("Список видео слишком велик для обработки.");
+            m_channel.kill();
+        }
+    });
+    connect(&m_channel,&QProcess::readyReadStandardError,this,[this]{
+        m_channelError+=QString::fromUtf8(m_channel.readAllStandardError());
+        if (m_channelError.size()>2000) m_channelError=m_channelError.right(2000);
+    });
+    connect(&m_channel,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+        m_channelOutput+=m_channel.readAllStandardOutput();
+        m_channelError+=QString::fromUtf8(m_channel.readAllStandardError());
+        m_channelTimeout.stop();
+        m_channelScanning=false;emit channelChanged();
+        if (m_channelCancelled) {setChannelStatus(QStringLiteral("Получение списка отменено."));return;}
+        if (status!=QProcess::NormalExit || code!=0) {
+            setChannelStatus(QStringLiteral("Не удалось получить список видео: ")+m_channelError.trimmed().right(500));
+            return;
+        }
+        const auto doc=QJsonDocument::fromJson(m_channelOutput);
+        if (!doc.isObject()) {setChannelStatus(QStringLiteral("yt-dlp вернул некорректный список видео."));return;}
+        const ChannelPlanResult plan=ChannelPlan::build(doc.object());
+        if (!plan.error.isEmpty()) {setChannelStatus(plan.error);return;}
+        const QString folder=QDir::cleanPath(QDir(m_channelFolder).filePath(plan.folderName));
+        if (!QDir().mkpath(folder) || !QFileInfo(folder).isWritable()) {
+            setChannelStatus(QStringLiteral("Не удалось создать папку канала: ")+folder);return;
+        }
+        QSet<QString> existing;
+        for (const QVariant &entry:m_tasks) {
+            const auto t=entry.toMap();
+            if (t.value("state")=="Ошибка" || t.value("state")=="Отменено") continue;
+            existing.insert(channelTaskKey(t.value("folder").toString(),t.value("url").toString()));
+        }
+        QVariantList pending;
+        int duplicates=0;
+        for (const QVariant &entry:plan.videos) {
+            QVariantMap t=entry.toMap();
+            const QString key=channelTaskKey(folder,t.value("url").toString());
+            if (existing.contains(key)) {++duplicates;continue;}
+            existing.insert(key);
+            t.insert("id",QUuid::createUuid().toString(QUuid::WithoutBraces));
+            t.insert("folder",folder);
+            t.insert("channel",plan.channelName);
+            t.insert("channelId",plan.channelId);
+            t.insert("targetHeight",m_channelTargetHeight);
+            t.insert("quality",m_channelTargetHeight>0?QStringLiteral("≈%1p").arg(m_channelTargetHeight):QStringLiteral("Максимум"));
+            t.insert("videoId",QString());t.insert("audioId",QString());
+            t.insert("state",QStringLiteral("В очереди"));t.insert("progress",0.0);
+            t.insert("speed",QString());t.insert("eta",QString());t.insert("error",QString());
+            pending.append(t);
+        }
+        const int added=pending.size();
+        if (!appendTasks(pending)) {setChannelStatus(m_error);return;}
+        setChannelStatus(QStringLiteral("%1: добавлено %2 видео в %3%4")
+            .arg(plan.channelName).arg(added).arg(folder)
+            .arg(duplicates+plan.skipped>0?QStringLiteral(" · пропущено %1").arg(duplicates+plan.skipped):QString()));
+
+    });
+    connect(&m_channel,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if (e==QProcess::FailedToStart) {
+            m_channelTimeout.stop();m_channelScanning=false;emit channelChanged();
+            setChannelStatus(QStringLiteral("Не удалось запустить yt-dlp: ")+m_channel.errorString());
+        }
+    });
+
+    m_downloadTimeout.setSingleShot(true);
+    m_downloadTimeout.setInterval(180000);
+    connect(&m_downloadTimeout,&QTimer::timeout,this,[this]{
+        m_downloadError=QStringLiteral("Нет ответа от yt-dlp в течение трёх минут.");m_download.kill();
+    });
+    connect(&m_download,&QProcess::readyReadStandardOutput,this,[this]{
+        m_downloadTimeout.start();
+        m_progressBuffer+=m_download.readAllStandardOutput();
+        if (m_progressBuffer.size()>65536) m_progressBuffer=m_progressBuffer.right(32768);
+        while (true) {
+            const int end=m_progressBuffer.indexOf('\n');
+            if (end<0) break;
+            const QString line=QString::fromUtf8(m_progressBuffer.left(end)).trimmed();
+            m_progressBuffer.remove(0,end+1);
+            if (m_active>=0 && line.startsWith("KD_FILE:")) {
+                const auto path=reportedPath(line.mid(8));
+                if (!path.isEmpty() && !m_reportedPaths.contains(path)) m_reportedPaths.append(path);
+                continue;
+            }
+            if (m_active>=0 && !m_ignoreDownloadResult && line.startsWith("KD_SELECTED:")) {
+                const auto selected=line.mid(12).split('|');
+                if (selected.size()>=3) {
+                    QVariantMap changes;
+                    bool heightOk=false;
+                    const int height=selected.at(0).section('x',-1).toInt(&heightOk);
+                    if (heightOk && height>0) changes.insert("quality",QString::number(height)+"p");
+                    if (!selected.at(1).isEmpty()) changes.insert("ext",selected.at(1).toUpper());
+                    bool fpsOk=false;
+                    const double fps=selected.at(2).toDouble(&fpsOk);
+                    if (fpsOk && fps>0) changes.insert("fps",qRound(fps));
+                    if (!changes.isEmpty()) updateTask(m_active,changes);
+                }
+                continue;
+            }
+            if (m_active<0 || !line.startsWith("KD_PROGRESS:")) continue;
+            const auto parts=line.mid(12).split('|');
+            if (parts.size()==5) {
+                for (int i=3;i<5;++i) {
+                    const auto path=reportedPath(parts.at(i));
+                    if (!path.isEmpty() && !m_reportedPaths.contains(path)) m_reportedPaths.append(path);
+                }
+            }
+            if (m_ignoreDownloadResult || parts.size()<3) continue;
+            QString percent=parts.at(0); percent.remove('%'); percent=percent.trimmed();
+            bool ok=false; const double value=percent.toDouble(&ok);
+            QVariantMap changes{{"speed",parts.at(1).trimmed()},{"eta",parts.at(2).trimmed()}};
+            if (ok) changes.insert("progress",qBound(0.0,value,100.0));
+            updateTask(m_active,changes);
+        }
+    });
+    connect(&m_download,&QProcess::readyReadStandardError,this,[this]{
+        m_downloadTimeout.start();
+        m_downloadError+=QString::fromUtf8(m_download.readAllStandardError());
+        if (m_downloadError.size()>8192) m_downloadError=m_downloadError.right(8192);
+    });
+    connect(&m_download,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+        m_downloadTimeout.stop();
+        rememberFiles();
+        if (m_active>=0 && m_active<m_tasks.size() && !m_ignoreDownloadResult) {
+            const bool cancelled=m_tasks.at(m_active).toMap().value("state")=="Отменено";
+            if (!cancelled) updateTask(m_active,{{"state",status==QProcess::NormalExit && code==0?"Готово":"Ошибка"},
+                {"progress",status==QProcess::NormalExit && code==0?100.0:m_tasks.at(m_active).toMap().value("progress")},
+                {"error",status==QProcess::NormalExit && code==0?QString():m_downloadError.right(500)}});
+        }
+        m_active=-1;m_ignoreDownloadResult=false;startNext();
+    });
+    connect(&m_download,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if (e==QProcess::FailedToStart) {
+            m_downloadTimeout.stop();
+            if (m_active>=0) updateTask(m_active,{{"state","Ошибка"},{"error",QStringLiteral("Не удалось запустить yt-dlp: ")+m_download.errorString()}});
+            m_active=-1;
+            QTimer::singleShot(0,this,[this]{startNext();});
+        }
+    });
+    startNext();
+}
+
+MediaBackend::~MediaBackend() {
+    // waitForFinished can synchronously emit finished and advance the queue.
+    for (auto *process : {&m_analysis,&m_channel,&m_download})
+        process->disconnect(this);
+    if (m_active>=0 && !m_ignoreDownloadResult)
+        updateTask(m_active,{{"state","В очереди"},{"speed",""},{"eta",""}});
+    for (auto *process : {&m_analysis,&m_channel,&m_download}) {
+        if (process->state()==QProcess::NotRunning) continue;
+        process->kill();
+        process->waitForFinished(3000);
+    }
+    const auto connection=m_db.connectionName();
+    m_db.close();
+    m_db=QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection);
+}
+
+void MediaBackend::setError(const QString &message) {m_error=message;emit errorChanged();}
+void MediaBackend::setChannelStatus(const QString &message) {m_channelStatus=message;emit channelChanged();}
+bool MediaBackend::validUrl(const QString &url) const {
+    const QUrl u(url);
+    return u.isValid() && (u.scheme()=="http" || u.scheme()=="https") && !u.host().isEmpty() && !u.userInfo().length();
+}
+QString MediaBackend::executable(const QString &configured,const QString &name) const {
+    if (!configured.isEmpty() && QFileInfo(configured).isFile()) return configured;
+    const QString local=QCoreApplication::applicationDirPath()+"/tools/"+name;
+    if (QFileInfo(local).isFile()) return local;
+    return QStandardPaths::findExecutable(name);
+}
+QString MediaBackend::resolvedYtDlpPath() const {return executable(m_ytDlp,"yt-dlp.exe");}
+QString MediaBackend::resolvedFFmpegPath() const {
+    const QString path=executable(m_ffmpeg,"ffmpeg.exe");
+    return !path.isEmpty() && QFileInfo::exists(QFileInfo(path).absolutePath()+"/ffprobe.exe")?path:QString();
+}
+QString MediaBackend::useExistingFFmpeg() {
+    QStringList candidates;
+    if (!m_ffmpeg.isEmpty()) candidates << m_ffmpeg;
+    candidates << QCoreApplication::applicationDirPath()+"/tools/ffmpeg.exe"
+               << QStandardPaths::findExecutable("ffmpeg.exe")
+               << "C:/ffmpeg/bin/ffmpeg.exe"
+               << "C:/Program Files/ffmpeg/bin/ffmpeg.exe";
+    for (const QString &candidate:candidates) {
+        if (candidate.isEmpty() || !QFileInfo(candidate).isFile()) continue;
+        if (!QFileInfo::exists(QFileInfo(candidate).absolutePath()+"/ffprobe.exe")) continue;
+        setFfmpegPath(QFileInfo(candidate).absoluteFilePath());
+        return m_ffmpeg;
+    }
+    setError(QStringLiteral("Установленный FFmpeg и ffprobe не найдены."));
+    return {};
+}
+void MediaBackend::analyze(const QString &url) {
+    if (m_analyzing) return;
+    const QString trimmed=url.trimmed();
+    if (!validUrl(trimmed)) {setError(QStringLiteral("Введите корректную ссылку http или https."));return;}
+    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    if (tool.isEmpty()) {setError(QStringLiteral("yt-dlp не найден. Укажите путь в настройках."));return;}
+    m_info={};m_video={};m_videos={};m_audios={};emit videoChanged();setError({});
+    m_analysisOutput.clear();m_analyzing=true;emit analyzingChanged();
+    m_analysis.setProgram(tool);
+    m_analysis.setArguments({"--dump-single-json","--no-download","--no-playlist",trimmed});
+    m_analysis.start();m_analysisTimeout.start();
+}
+
+void MediaBackend::scanChannel(const QString &url,int targetHeight) {
+    if (m_channelScanning || m_channel.state()!=QProcess::NotRunning) return;
+    const QString channelUrl=ChannelPlan::normalizedUrl(url);
+    if (channelUrl.isEmpty()) {setChannelStatus(QStringLiteral("Введите ссылку на канал, а не на отдельное видео."));return;}
+    static const QSet<int> heights{0,360,480,720,1080,1440,2160};
+    if (!heights.contains(targetHeight)) {setChannelStatus(QStringLiteral("Выберите качество из списка."));return;}
+    if (!QFileInfo(m_folder).isDir() || !QFileInfo(m_folder).isWritable()) {
+        setChannelStatus(QStringLiteral("Папка сохранения недоступна для записи."));return;
+    }
+    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    if (tool.isEmpty()) {setChannelStatus(QStringLiteral("yt-dlp не найден. Укажите путь в настройках."));return;}
+    m_channelFolder=m_folder;
+    m_channelTargetHeight=targetHeight;
+    m_channelCancelled=false;
+    m_channelOutput.clear();m_channelError.clear();
+    m_channelScanning=true;setChannelStatus(QStringLiteral("Получаем список видео канала…"));
+    m_channel.setProgram(tool);
+    m_channel.setArguments({"--ignore-config","--flat-playlist","--dump-single-json",
+                            "--no-download","--yes-playlist",channelUrl});
+    m_channel.start();m_channelTimeout.start();
+}
+
+void MediaBackend::cancelChannel() {
+    if (!m_channelScanning) return;
+    m_channelCancelled=true;
+    m_channel.kill();
+}
+
+void MediaBackend::setDarkTheme(bool dark) {
+    if (m_darkTheme==dark) return;
+    m_darkTheme=dark;
+    QSettings().setValue("darkTheme",dark);
+    emit darkThemeChanged();
+}
+
+void MediaBackend::setDownloadFolder(const QString &folder) {
+    const QFileInfo info(folder);
+    if (!info.isDir() || !info.isWritable()) {setError(QStringLiteral("Папка недоступна для записи."));return;}
+    m_folder=info.absoluteFilePath();QSettings().setValue("downloadFolder",m_folder);emit settingsChanged();
+}
+void MediaBackend::setYtDlpPath(const QString &path) {m_ytDlp=path;QSettings().setValue("ytDlpPath",path);emit settingsChanged();startNext();}
+void MediaBackend::setFfmpegPath(const QString &path) {m_ffmpeg=path;QSettings().setValue("ffmpegPath",path);emit settingsChanged();}
+QString MediaBackend::chooseFolder() {
+    const QString folder=QFileDialog::getExistingDirectory(nullptr,QStringLiteral("Папка загрузок"),m_folder);
+    if (!folder.isEmpty()) setDownloadFolder(folder);
+    return m_folder;
+}
+QString MediaBackend::pasteUrl() const {return QGuiApplication::clipboard()->text().trimmed();}
+QString MediaBackend::importUrls() {
+    const QString file=QFileDialog::getOpenFileName(nullptr,QStringLiteral("Импорт ссылок"),{},QStringLiteral("Text files (*.txt)"));
+    if (file.isEmpty()) return {};
+    QFile input(file);
+    if (!input.open(QIODevice::ReadOnly|QIODevice::Text)) {setError(QStringLiteral("Не удалось прочитать файл."));return {};}
+    const int count=importStream(input);
+    return count<0 ? m_error : QStringLiteral("Добавлено ссылок: %1").arg(count);
+}
+int MediaBackend::importStream(QIODevice &input) {
+    QVariantList pending;
+    while (!input.atEnd() && pending.size()<500) {
+        const auto line=input.readLine();
+        if (line.isNull()) {setError(input.errorString());return -1;}
+        const QString url=QString::fromUtf8(line).trimmed();
+        if (validUrl(url)) pending.append(urlTask(url));
+    }
+    return appendTasks(pending) ? int(pending.size()) : -1;
+}
+void MediaBackend::enqueueUrl(const QString &url) {
+    if (!validUrl(url)) {setError(QStringLiteral("Некорректная ссылка."));return;}
+    appendTasks({urlTask(url)});
+}
+QVariantMap MediaBackend::urlTask(const QString &url) const {
+    QVariantMap t{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},
+        {"folder",m_folder},{"url",url.trimmed()},{"title",url.trimmed()},
+        {"thumbnail",ThumbnailSelector::fromVideoUrl(url.trimmed())},{"videoId",QString()},
+        {"audioId",QString()},{"state",QStringLiteral("В очереди")},
+        {"progress",0.0},{"speed",QString()},{"eta",QString()},{"error",QString()}};
+    return t;
+}
+void MediaBackend::enqueue(const QString &videoId,const QString &audioId) {
+    const Selection selection=FormatSelector::select(m_info,videoId,audioId);
+    if (!selection.error.isEmpty()) {setError(selection.error);return;}
+    if (!validUrl(m_video.value("url").toString())) {setError(QStringLiteral("Не удалось определить адрес видео."));return;}
+    if (!QFileInfo(m_folder).isWritable()) {setError(QStringLiteral("Папка недоступна для записи."));return;}
+    const QStorageInfo storage(m_folder);
+    if (selection.estimatedBytes>0 && storage.isValid() && storage.bytesAvailable()<selection.estimatedBytes*1.1) {
+        setError(QStringLiteral("Недостаточно свободного места для выбранного формата."));return;
+    }
+    QVariantMap t{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},
+        {"folder",m_folder},{"url",m_video.value("url")},{"title",m_video.value("title")},
+        {"thumbnail",m_video.value("thumbnail")},{"duration",m_video.value("duration")},
+        {"videoId",selection.videoId},{"audioId",selection.audioId},
+        {"state",QStringLiteral("В очереди")},{"progress",0.0},
+        {"speed",QString()},{"eta",QString()},{"error",QString()}};
+    for (const auto &format:m_videos) {
+        const auto f=format.toMap();
+        if (f.value("id").toString()==selection.videoId) {
+            t.insert("quality",QString::number(f.value("height").toInt())+"p");
+            t.insert("fps",f.value("fps"));
+            t.insert("ext",f.value("ext").toString().toUpper());
+            break;
+        }
+    }
+    appendTasks({t});
+}
+void MediaBackend::updateTask(int index,const QVariantMap &changes) {
+    if (index<0 || index>=m_tasks.size()) return;
+    QVariantMap t=m_tasks[index].toMap();
+    for (auto it=changes.cbegin();it!=changes.cend();++it) t.insert(it.key(),it.value());
+    m_tasks[index]=t;
+    if (changes.contains("state") || changes.contains("error")) saveTask(index);
+    emit tasksChanged();
+}
+bool MediaBackend::appendTasks(const QVariantList &tasks) {
+    if (tasks.isEmpty()) return true;
+    if (!m_db.isOpen() || !m_db.transaction()) {
+        setError(QStringLiteral("Не удалось открыть транзакцию очереди. ")+m_db.lastError().text());
+        return false;
+    }
+    const auto first=m_tasks.size();
+    m_tasks.append(tasks);
+    for (int i=first;i<m_tasks.size();++i) {
+        if (!saveTask(i)) {
+            m_db.rollback();
+            m_tasks.resize(first);
+            return false;
+        }
+    }
+    if (!m_db.commit()) {
+        const auto error=m_db.lastError().text();
+        m_db.rollback();
+        m_tasks.resize(first);
+        setError(QStringLiteral("Не удалось сохранить очередь. ")+error);
+        return false;
+    }
+    emit tasksChanged();
+    startNext();
+    return true;
+}
+bool MediaBackend::saveTask(int index) {
+    const auto t=m_tasks.at(index).toMap();
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO tasks (id,data) VALUES (?,?) "
+              "ON CONFLICT(id) DO UPDATE SET data=excluded.data");
+    q.addBindValue(taskId(t));
+    q.addBindValue(QString::fromUtf8(QJsonDocument::fromVariant(t).toJson(QJsonDocument::Compact)));
+    if (q.exec()) return true;
+    setError(QStringLiteral("Не удалось сохранить задачу. ")+q.lastError().text());
+    return false;
+}
+void MediaBackend::loadTasks() {
+    QSqlQuery q("SELECT data FROM tasks ORDER BY rowid",m_db);
+    if (!q.isActive()) {setError(QStringLiteral("Не удалось прочитать очередь. ")+q.lastError().text());return;}
+    while (q.next()) {
+        auto t=QJsonDocument::fromJson(q.value(0).toByteArray()).toVariant().toMap();
+        if (t.value("folder").toString().isEmpty()) t.insert("folder",m_folder);
+        const QString existing=t.value("thumbnail").toString();
+        if (existing.isEmpty() || QUrl(existing).path().endsWith(".webp",Qt::CaseInsensitive)) {
+            const QString jpeg=ThumbnailSelector::fromVideoUrl(t.value("url").toString());
+            if (!jpeg.isEmpty()) t.insert("thumbnail",jpeg);
+        }
+        if (t.value("state")=="Загрузка" || t.value("state")=="В очереди") t.insert("state",QStringLiteral("В очереди"));
+        m_tasks.append(t);
+    }
+}
+void MediaBackend::startNext() {
+    if (m_queuePaused || m_active>=0 || m_download.state()!=QProcess::NotRunning) return;
+    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    if (tool.isEmpty()) {if (!m_tasks.isEmpty()) setError(QStringLiteral("yt-dlp не найден. Укажите путь в настройках."));return;}
+    const int count=m_tasks.size();
+    for (int step=0;step<count;++step) {
+        const int i=(m_nextIndex+step)%count;
+        const auto t=m_tasks.at(i).toMap();
+        if (t.value("state")!="В очереди") continue;
+        const QString folder=t.value("folder").toString().isEmpty()?m_folder:t.value("folder").toString();
+        if (!QDir().mkpath(folder) || !QFileInfo(folder).isWritable()) {
+            updateTask(i,{{"state","Ошибка"},{"error",QStringLiteral("Папка недоступна для записи: ")+folder}});
+            continue;
+        }
+        QStringList args={"--newline","--progress","--no-playlist","--continue","--no-overwrites",
+            "--print","after_move:KD_FILE:%(filepath)j",
+            "--progress-template","download:KD_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.tmpfilename)j|%(progress.filename)j",
+            "--paths",folder,"--output",t.contains("targetHeight")?"%(title).120B [%(id)s].%(ext)s":"%(title).200B [%(id)s].%(ext)s"};
+        const QString v=t.value("videoId").toString(),a=t.value("audioId").toString();
+        if (!v.isEmpty()) {
+            args << "--format" << (a.isEmpty()?v:v+"+"+a);
+            if (!a.isEmpty()) {
+                const QString ffmpeg=executable(m_ffmpeg,"ffmpeg.exe");
+                if (ffmpeg.isEmpty()) {updateTask(i,{{"state","Ошибка"},{"error",QStringLiteral("FFmpeg нужен для объединения видео и аудио.")}});continue;}
+                args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
+            }
+        } else if (t.contains("targetHeight")) {
+            const QString ffmpeg=resolvedFFmpegPath();
+            args << "--ignore-config" << "--format" << (ffmpeg.isEmpty()?"b":"bv+ba/b")
+                 << "--format-sort" << ChannelPlan::sortForHeight(t.value("targetHeight").toInt())
+                 << "--print" << "before_dl:KD_SELECTED:%(resolution)s|%(ext)s|%(fps)s";
+            if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
+        } else {
+            const QString ffmpeg=resolvedFFmpegPath();
+            args << "--format" << (ffmpeg.isEmpty()?"b":"bv*+ba/b");
+            if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
+        }
+        args << t.value("url").toString();
+        m_active=i;m_nextIndex=(i+1)%count;m_ignoreDownloadResult=false;
+        m_downloadError.clear();m_progressBuffer.clear();
+        m_reportedPaths.clear();
+        m_downloadStarted=QDateTime::currentMSecsSinceEpoch();
+        updateTask(i,{{"state","Загрузка"},{"error",QString()}});
+        m_download.setProgram(tool);m_download.setArguments(args);m_download.start();m_downloadTimeout.start();return;
+    }
+}
+void MediaBackend::cancel(int index) {
+    if (index<0 || index>=m_tasks.size()) return;
+    const auto state=m_tasks.at(index).toMap().value("state").toString();
+    if (state!="В очереди" && state!="Загрузка") return;
+    updateTask(index,{{"state","Отменено"}});
+    if (index==m_active) {m_ignoreDownloadResult=true;m_download.kill();} else startNext();
+}
+void MediaBackend::retry(int index) {
+    if (index<0 || index>=m_tasks.size()) return;
+    const auto state=m_tasks.at(index).toMap().value("state").toString();
+    if (state=="Загрузка" || state=="В очереди") return;
+    QVariantMap changes{{"state","В очереди"},{"error",QString()}};
+    if (state!="Приостановлено") changes.insert("progress",0.0);
+    updateTask(index,changes);startNext();
+}
+int MediaBackend::taskIndex(const QString &id) const {
+    if (id.isEmpty()) return -1;
+    for (int i=0;i<m_tasks.size();++i)
+        if (taskId(m_tasks.at(i).toMap())==id) return i;
+    return -1;
+}
+void MediaBackend::pauseTask(const QString &id) {
+    const int index=taskIndex(id);
+    if (index<0) return;
+    const QString state=m_tasks.at(index).toMap().value("state").toString();
+    if (state!="Загрузка" && state!="В очереди") return;
+    updateTask(index,{{"state",QStringLiteral("Приостановлено")},
+                      {"speed",QString()},{"eta",QString()}});
+    if (index==m_active) {
+        m_ignoreDownloadResult=true;
+        if (m_download.state()!=QProcess::NotRunning) m_download.kill();
+    }
+}
+void MediaBackend::resumeTask(const QString &id) {
+    const int index=taskIndex(id);
+    if (index<0) return;
+    const QString state=m_tasks.at(index).toMap().value("state").toString();
+    if (state!="Приостановлено" && state!="Отменено" && state!="Ошибка") return;
+    if (m_queuePaused) {
+        m_queuePaused=false;
+        QSettings().setValue("queuePaused",false);
+        emit queuePausedChanged();
+    }
+    QVariantMap changes{{"state",QStringLiteral("В очереди")},
+                        {"speed",QString()},{"eta",QString()},{"error",QString()}};
+    if (state=="Ошибка") changes.insert("progress",0.0);
+    updateTask(index,changes);
+    startNext();
+}
+void MediaBackend::removeTask(const QString &id) {
+    const int index=taskIndex(id);
+    if (index<0) return;
+    if (m_db.isOpen()) {
+        QSqlQuery q(m_db);
+        q.prepare("DELETE FROM tasks WHERE id = ?");
+        q.addBindValue(id);
+        if (!q.exec()) {
+            setError(QStringLiteral("Не удалось удалить задачу: ")+q.lastError().text());
+            return;
+        }
+    }
+    const bool active=index==m_active;
+    if (active) {m_ignoreDownloadResult=true;m_active=-1;}
+    else if (index<m_active) --m_active;
+    m_tasks.removeAt(index);
+    if (index<m_nextIndex) --m_nextIndex;
+    if (m_tasks.isEmpty() || m_nextIndex>=m_tasks.size()) m_nextIndex=0;
+    emit tasksChanged();
+    if (active && m_download.state()!=QProcess::NotRunning) m_download.kill();
+    else startNext();
+}
+void MediaBackend::stopAll() {
+    if (!m_queuePaused) {
+        m_queuePaused=true;
+        QSettings().setValue("queuePaused",true);
+        emit queuePausedChanged();
+    }
+    bool changed=false;
+    for (int i=0;i<m_tasks.size();++i) {
+        QVariantMap t=m_tasks.at(i).toMap();
+        if (t.value("state")!="В очереди" && t.value("state")!="Загрузка") continue;
+        t.insert("state",QStringLiteral("Приостановлено"));
+        t.insert("speed",QString());
+        t.insert("eta",QString());
+        m_tasks[i]=t;
+        saveTask(i);
+        changed=true;
+    }
+    if (changed) emit tasksChanged();
+    if (m_active>=0 && m_download.state()!=QProcess::NotRunning) {
+        m_ignoreDownloadResult=true;
+        m_download.kill();
+    }
+}
+void MediaBackend::resumeAll() {
+    if (m_queuePaused) {
+        m_queuePaused=false;
+        QSettings().setValue("queuePaused",false);
+        emit queuePausedChanged();
+    }
+    bool changed=false;
+    for (int i=0;i<m_tasks.size();++i) {
+        QVariantMap t=m_tasks.at(i).toMap();
+        if (t.value("state")!="Приостановлено" && t.value("state")!="Отменено" &&
+            t.value("state")!="Ошибка") continue;
+        t.insert("state",QStringLiteral("В очереди"));
+        t.insert("speed",QString());
+        t.insert("eta",QString());
+        t.insert("error",QString());
+        m_tasks[i]=t;
+        saveTask(i);
+        changed=true;
+    }
+    if (changed) emit tasksChanged();
+    startNext();
+}
+void MediaBackend::rememberFiles() {
+    if (m_active<0 || m_active>=m_tasks.size() || m_reportedPaths.isEmpty()) return;
+    auto task=m_tasks.at(m_active).toMap();
+    const auto folder=task.value("folder").toString();
+    QVariantList files;
+    const auto previous=task.value("downloadFiles").toList();
+    for (const auto &path:m_reportedPaths) {
+        const auto record=fileRecord(folder,path);
+        if (record.isEmpty() || files.contains(record)) continue;
+        // yt-dlp also prints paths for files skipped because they already exist.
+        if (record.value("created").toLongLong()<m_downloadStarted) {
+            bool resumed=false;
+            for (const auto &old:previous) {
+                const auto prev=old.toMap();
+                const auto original=prev.value("path").toString();
+                if (prev.value("created")==record.value("created") &&
+                    (original==path || original==path+".part")) resumed=true;
+            }
+            if (!resumed) continue;
+        }
+        files.append(record);
+    }
+    if (files.isEmpty()) return;
+    task.insert("downloadFiles",files);
+    m_tasks[m_active]=task;
+    if (m_ignoreDownloadResult) {saveTask(m_active);emit tasksChanged();}
+}
+
+QStringList MediaBackend::historyFiles(bool includePaused) const {
+    QSet<QString> protectedPaths;
+    QStringList paths;
+    for (const auto &entry:m_tasks) {
+        const auto task=entry.toMap();
+        const auto folder=task.value("folder").toString();
+        for (const auto &value:task.value("downloadFiles").toList()) {
+            const auto record=value.toMap();
+            const auto path=record.value("path").toString();
+            if (path.isEmpty()) continue;
+            if (!historyEntry(task,includePaused)) protectedPaths.insert(path.toCaseFolded());
+            else if (fileRecord(folder,path)==record) paths.append(path);
+        }
+    }
+    if (m_active>=0)
+        for (const auto &path:m_reportedPaths) protectedPaths.insert(path.toCaseFolded());
+    paths.removeIf([&](const QString &path){return protectedPaths.contains(path.toCaseFolded());});
+    paths.removeDuplicates();
+    return paths;
+}
+
+void MediaBackend::clearHistory(bool includePaused,const QStringList &approvedFiles) {
+    QSet<QString> failed;
+    if (!approvedFiles.isEmpty()) {
+        const auto eligible=historyFiles(includePaused);
+        const QSet<QString> approved(approvedFiles.begin(),approvedFiles.end());
+        for (const auto &path:eligible) {
+            if (approved.contains(path) && !QFile::moveToTrash(path)) failed.insert(path);
+        }
+        if (!failed.isEmpty())
+            setError(QStringLiteral("Не удалось переместить в корзину файлов: %1. Их записи сохранены.").arg(failed.size()));
+    }
+    auto shouldRemove=[&](const QVariantMap &task) {
+        if (!historyEntry(task,includePaused)) return false;
+        for (const auto &item:task.value("downloadFiles").toList())
+            if (failed.contains(item.toMap().value("path").toString())) return false;
+        return true;
+    };
+    QVariantList remaining;
+    int newActive=-1;
+    for (int i=0;i<m_tasks.size();++i) {
+        const QVariantMap t=m_tasks.at(i).toMap();
+        if (shouldRemove(t)) continue;
+        if (i==m_active) newActive=remaining.size();
+        remaining.append(t);
+    }
+    if (remaining.size()==m_tasks.size()) return;
+    if (m_db.isOpen()) {
+        if (!m_db.transaction()) {setError(QStringLiteral("Не удалось открыть базу истории."));return;}
+        QSqlQuery q(m_db);
+        q.prepare("DELETE FROM tasks WHERE id = ?");
+        bool ok=true;
+        for (const QVariant &entry:m_tasks) {
+            const QVariantMap t=entry.toMap();
+            if (!shouldRemove(t)) continue;
+            q.bindValue(0,taskId(t));
+            if (!q.exec()) {ok=false;break;}
+        }
+        if (!ok || !m_db.commit()) {
+            m_db.rollback();
+            setError(QStringLiteral("Не удалось удалить историю загрузок: ")+m_db.lastError().text());
+            return;
+        }
+    }
+    m_tasks=remaining;
+    m_active=newActive;
+    m_nextIndex=0;
+    emit tasksChanged();
+}

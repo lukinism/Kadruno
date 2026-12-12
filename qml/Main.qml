@@ -1,0 +1,1277 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Shapes
+
+ApplicationWindow {
+    id: window
+    width: 1080
+    height: 700
+    minimumWidth: 760
+    minimumHeight: 560
+    visible: true
+    title: "Kadruno — Video & Audio Downloader"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: "transparent"
+
+    readonly property bool dark: backend.darkTheme
+    readonly property color surface: dark ? "#111522" : "#f2f4fb"
+    readonly property color panel: dark ? "#1c2233" : "#ffffff"
+    readonly property color chrome: dark ? "#181d2b" : "#ffffff"
+    readonly property color field: dark ? "#232b3e" : "#ffffff"
+    readonly property color stroke: dark ? "#39445b" : "#cdd5e5"
+    readonly property color muted: dark ? "#b1bdd3" : "#52617b"
+    readonly property color ink: dark ? "#f3f5ff" : "#1c2540"
+    readonly property color secondary: dark ? "#d6dff3" : "#394967"
+    readonly property color accent: dark ? "#a6a0ff" : "#5846d5"
+    readonly property color line: dark ? "#2c354b" : "#dce2ee"
+    readonly property color faint: dark ? "#202739" : "#e9edf6"
+    readonly property color disabledInk: dark ? "#8f9cb5" : "#687792"
+    readonly property color hover: dark ? "#343e58" : "#e9e9ff"
+    readonly property color inset: dark ? "#303a52" : "#e4e9f6"
+    readonly property color strongLine: dark ? "#5c6986" : "#99a9c5"
+    readonly property color popup: dark ? "#1e2638" : "#ffffff"
+    readonly property color action: dark ? "#273048" : "#f9faff"
+    readonly property color accentSoft: dark ? "#332f60" : "#e9e6ff"
+    readonly property color accentHover: dark ? "#464077" : "#dad5ff"
+    readonly property color accentLine: dark ? "#655fa4" : "#bab1ff"
+    readonly property color accentInk: dark ? "#d7d3ff" : "#4735af"
+    readonly property color dangerInk: dark ? "#ffa9b7" : "#af2445"
+    readonly property color dangerSoft: dark ? "#512c40" : "#ffe3ea"
+    readonly property color dangerLine: dark ? "#81475d" : "#f1b5c5"
+    readonly property color warning: dark ? "#f7c479" : "#92510c"
+    readonly property color success: dark ? "#6de3b4" : "#087352"
+    readonly property color topWash: dark ? "#1a2035" : "#eceffd"
+    readonly property color bottomWash: dark ? "#101421" : "#f6f7fc"
+    readonly property color primary: dark ? "#6954e3" : "#5a45d6"
+    readonly property color primaryTop: dark ? "#7964f1" : "#715bea"
+    readonly property color primaryHover: dark ? "#7862ef" : "#6751df"
+    readonly property color primaryHoverTop: dark ? "#8975fb" : "#7c66f5"
+
+    font.family: "Segoe UI Variable"
+    property bool russianMissing: false
+    property string importMessage: ""
+    property int queuePageStart: -1
+    property string contextTaskId: ""
+    property string contextTaskTitle: ""
+    property string contextTaskState: ""
+    property string deleteTaskId: ""
+    property string deleteTaskTitle: ""
+
+    palette.window: surface
+    palette.windowText: window.ink
+    palette.base: field
+    palette.text: window.ink
+    palette.button: field
+    palette.buttonText: window.ink
+    palette.disabled.buttonText: disabledInk
+    palette.disabled.text: disabledInk
+    palette.placeholderText: disabledInk
+    palette.highlight: primary
+    palette.highlightedText: "#ffffff"
+
+    readonly property string updateNames: [installer.ytState === "update" ? "yt-dlp" : "",
+                                            installer.ffState === "update" ? "FFmpeg" : ""].filter(name => name.length).join(" и ")
+    property string dismissedYt: "-"
+    property string dismissedFf: "-"
+    readonly property bool unseenUpdate: (installer.ytState === "update" && dismissedYt !== installer.ytRelease) ||
+                                         (installer.ffState === "update" && dismissedFf !== installer.ffRelease)
+    function dismissUpdates() {
+        if (installer.ytState === "update") dismissedYt=installer.ytRelease
+        if (installer.ffState === "update") dismissedFf=installer.ffRelease
+    }
+    function toolButtonText(state, installed) {
+        if (!installed) return "Скачать"
+        if (state === "checking") return "Проверка…"
+        return state === "current" ? "Обновлено" : "Обновить"
+    }
+
+    function qualityOptions() {
+        const result=[]
+        const seen={}
+        for (const f of backend.videoFormats) {
+            if (f.height > 0 && !seen[f.height]) {
+                seen[f.height]=true
+                result.push({label: f.height + "p", value: f.height})
+            }
+        }
+        return result.length ? result : [{label:"После анализа ссылки",value:-1}]
+    }
+    function fpsOptions() {
+        const result=[]
+        const seen={}
+        for (const f of backend.videoFormats) {
+            if (f.height === qualityChoice.currentValue && !seen[f.fps]) {
+                seen[f.fps]=true
+                result.push({label:f.fps > 0 ? String(f.fps) : "Не указана",value:f.fps})
+            }
+        }
+        return result.length ? result : [{label:"—",value:-1}]
+    }
+    function formatOptions() {
+        const result=[]
+        for (const f of backend.videoFormats) {
+            if (f.height === qualityChoice.currentValue && f.fps === fpsChoice.currentValue)
+                result.push({label:f.ext.toUpperCase()+" · "+f.codec+" · "+f.id,value:f.id})
+        }
+        return result.length ? result : [{label:"—",value:""}]
+    }
+    function currentVideo() {
+        for (const f of backend.videoFormats) {
+            if (f.id === formatChoice.currentValue && f.height === qualityChoice.currentValue && f.fps === fpsChoice.currentValue)
+                return f
+        }
+        return null
+    }
+    function audioOptions() {
+        const video=currentVideo()
+        if (!video) return [{label:"После анализа ссылки",value:""}]
+        if (video.hasAudio) return [{label:"Встроенная дорожка",value:""}]
+        const result=[]
+        for (const a of backend.audioFormats)
+            result.push({label:a.label,value:a.id,originalRussian:a.originalRussian})
+        return result.length ? result : [{label:"Дорожки не найдены",value:""}]
+    }
+    function pickRussian() {
+        russianMissing=false
+        if (!preferRussian.checked || !currentVideo() || currentVideo().hasAudio) return
+        for (let i=0; i<audioChoice.model.length; ++i) {
+            if (audioChoice.model[i].originalRussian) {
+                audioChoice.currentIndex=i
+                return
+            }
+        }
+        russianMissing=true
+    }
+    function activeCount() {
+        let count=0
+        for (const task of backend.tasks)
+            if (task.state === "Загрузка" || task.state === "В очереди") ++count
+        return count
+    }
+    function resumableCount() {
+        let count=0
+        for (const task of backend.tasks)
+            if (task.state === "Приостановлено" || task.state === "Отменено" || task.state === "Ошибка") ++count
+        return count
+    }
+    function pausedCount() {
+        let count=0
+        for (const task of backend.tasks)
+            if (task.state === "Приостановлено") ++count
+        return count
+    }
+    function historyCount() {
+        let count=0
+        for (const task of backend.tasks)
+            if (task.state === "Готово" || task.state === "Ошибка" || task.state === "Отменено") ++count
+        return count
+    }
+    function queueStartIndex() {
+        const tasks=backend.tasks
+        if (queuePageStart >= 0) return Math.min(queuePageStart, Math.max(0,tasks.length-1))
+        for (let i=0; i<tasks.length; ++i)
+            if (tasks[i].state === "Загрузка" || tasks[i].state === "В очереди")
+                return Math.max(0,i-5)
+        return Math.max(0,tasks.length-100)
+    }
+    function queueItems() {
+        const tasks=backend.tasks
+        const start=queueStartIndex()
+        const result=[]
+        for (let i=start; i<Math.min(tasks.length,start+100); ++i)
+            result.push({task:tasks[i],queueIndex:i})
+        return result
+    }
+
+    component StyledCheckBox: CheckBox {
+        id: optionBox
+        opacity: enabled ? 1 : 0.65
+        spacing: 8
+        indicator: Rectangle {
+            implicitWidth: 18; implicitHeight: 18
+            x: 0; y: (optionBox.height - height) / 2
+            radius: 5
+            color: optionBox.checked ? window.primary : window.popup
+            border.color: optionBox.visualFocus ? window.accent : optionBox.checked ? window.primary : window.strongLine
+            Shape {
+                anchors.centerIn: parent; width: 12; height: 12
+                visible: optionBox.checked
+                ShapePath {
+                    strokeColor: "#ffffff"; strokeWidth: 2
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: "transparent"
+                    startX: 2; startY: 6
+                    PathLine { x: 5; y: 9 }
+                    PathLine { x: 10; y: 3 }
+                }
+            }
+        }
+        contentItem: Text {
+            text: optionBox.text; color: window.muted
+            font: optionBox.font
+            leftPadding: optionBox.indicator.width + optionBox.spacing
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    component DialogButton: Button {
+        id: dialogAction
+        font.pixelSize: 13
+        horizontalPadding: 13
+        implicitHeight: 35
+        palette.buttonText: window.secondary
+        background: Rectangle {
+            radius: 9
+            color: dialogAction.hovered && dialogAction.enabled ? window.hover : window.faint
+            border.color: dialogAction.visualFocus ? window.accent : window.line
+        }
+    }
+
+    component QueueActionButton: Button {
+        id: actionButton
+        property string iconName: ""
+        property bool danger: false
+        implicitWidth: contentItem.implicitWidth + 22
+        implicitHeight: 34
+        font.pixelSize: 12
+        contentItem: RowLayout {
+            spacing: 7
+            UiIcon {
+                name: actionButton.iconName
+                Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                tint: !actionButton.enabled ? window.disabledInk : actionButton.danger ? window.dangerInk : window.secondary
+            }
+            Label {
+                text: actionButton.text
+                font.pixelSize: 12; font.weight: Font.DemiBold
+                color: !actionButton.enabled ? window.disabledInk : actionButton.danger ? window.dangerInk : window.secondary
+            }
+        }
+        background: Rectangle {
+            radius: 9
+            color: !actionButton.enabled ? window.faint : actionButton.hovered ?
+                (actionButton.danger ? window.dangerSoft : window.hover) : window.action
+            border.color: !actionButton.enabled ? window.line : actionButton.danger ? window.dangerLine : window.stroke
+        }
+    }
+
+    component ChevronIcon: Item {
+        id: chevronGraphic
+        property color tint: window.muted
+        implicitWidth: 16
+        implicitHeight: 16
+        Shape {
+            anchors.fill: parent
+            ShapePath {
+                strokeColor: chevronGraphic.tint
+                strokeWidth: 1.8
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                fillColor: "transparent"
+                startX: 3; startY: 6
+                PathLine { x: 8; y: 11 }
+                PathLine { x: 13; y: 6 }
+            }
+        }
+    }
+
+    component FolderIcon: Item {
+        id: folderGraphic
+        property color tint: window.secondary
+        implicitWidth: 20
+        implicitHeight: 20
+        Shape {
+            width: 20; height: 20
+            anchors.centerIn: parent
+            ShapePath {
+                strokeColor: folderGraphic.tint
+                strokeWidth: 1.7
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                fillColor: "transparent"
+                startX: 2; startY: 5
+                PathLine { x: 8; y: 5 }
+                PathLine { x: 10; y: 7 }
+                PathLine { x: 18; y: 7 }
+                PathLine { x: 18; y: 17 }
+                PathLine { x: 2; y: 17 }
+                PathLine { x: 2; y: 5 }
+            }
+        }
+    }
+
+    component StyledCombo: ComboBox {
+        id: combo
+        implicitHeight: 44
+        textRole: "label"
+        valueRole: "value"
+        font.pixelSize: 15
+        leftPadding: 15
+        rightPadding: 50
+        enabled: true
+        background: Rectangle {
+            radius: 11
+            color: combo.enabled ? (combo.pressed ? window.inset : combo.hovered ? window.hover : window.field) : window.faint
+            border.width: 1
+            border.color: combo.activeFocus || combo.popup.visible ? window.accent : combo.hovered && combo.enabled ? window.strongLine : window.stroke
+            Behavior on color { ColorAnimation { duration: 120 } }
+            Behavior on border.color { ColorAnimation { duration: 120 } }
+        }
+        contentItem: Text {
+            leftPadding: combo.leftPadding
+            rightPadding: combo.rightPadding
+            text: combo.displayText
+            color: combo.enabled ? window.ink : window.disabledInk
+            font: combo.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: Item {
+            x: combo.width - width
+            width: 44
+            height: combo.height
+            ChevronIcon {
+                anchors.centerIn: parent
+                tint: combo.enabled ? (combo.hovered || combo.activeFocus ? window.secondary : window.muted) : window.disabledInk
+                rotation: combo.popup.visible ? 180 : 0
+            }
+        }
+        delegate: ItemDelegate {
+            id: optionDelegate
+            required property var modelData
+            required property int index
+            width: combo.width
+            height: 36
+            text: modelData.label || ""
+            font.pixelSize: 14
+            palette.text: window.ink
+            background: Rectangle { radius: 7; color: optionDelegate.hovered ? window.hover : "transparent" }
+            onClicked: { combo.currentIndex=index; combo.popup.close() }
+        }
+        popup: Popup {
+            y: combo.height + 5
+            width: combo.width
+            implicitHeight: Math.min(contentItem.implicitHeight + 8, 300)
+            padding: 4
+            background: Rectangle { radius: 12; color: window.popup; border.color: window.stroke }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: combo.popup.visible ? combo.delegateModel : null
+                currentIndex: combo.highlightedIndex
+                ScrollIndicator.vertical: ScrollIndicator { }
+            }
+        }
+    }
+
+    background: Rectangle {
+        radius: 16
+        border.width: 1
+        border.color: window.stroke
+        gradient: Gradient {
+            GradientStop { position: 0; color: window.topWash }
+            GradientStop { position: 0.35; color: window.surface }
+            GradientStop { position: 1; color: window.bottomWash }
+        }
+    }
+
+    header: Rectangle {
+        implicitHeight: 66
+        color: window.chrome
+        border.color: window.line
+        MouseArea {
+            anchors.fill: parent
+            onPressed: window.startSystemMove()
+            onDoubleClicked: window.visibility === Window.Maximized ? window.showNormal() : window.showMaximized()
+        }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 28
+            anchors.rightMargin: 18
+            spacing: 13
+            Image {
+                source: "Kadruno.png"
+                Layout.preferredWidth: 44; Layout.preferredHeight: 44
+                mipmap: true
+            }
+            Column {
+                spacing: 0
+                Label { text: "Kadruno"; font.pixelSize: 22; font.bold: true; color: window.ink }
+                Label { text: "Video & Audio Downloader"; font.pixelSize: 12; font.italic: true; color: window.muted }
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                id: themeSwitch
+                Layout.preferredWidth: 76; Layout.preferredHeight: 36
+                Accessible.name: window.dark ? "Включить светлую тему" : "Включить тёмную тему"
+                ToolTip.visible: hovered
+                ToolTip.delay: 550
+                ToolTip.text: Accessible.name
+                onClicked: backend.darkTheme = !window.dark
+                background: Rectangle {
+                    radius: height/2
+                    color: window.faint
+                    border.color: themeSwitch.visualFocus ? window.accent : themeSwitch.hovered ? window.strongLine : window.stroke
+                    Rectangle {
+                        x: window.dark ? 39 : 4; y: 4
+                        width: 33; height: 28; radius: 14
+                        color: window.dark ? window.primary : window.panel
+                        border.color: window.dark ? window.primaryTop : window.stroke
+                        Behavior on x { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                    }
+                    UiIcon { x: 11; y: 9; width: 18; height: 18; name: "sun"; tint: window.dark ? window.muted : window.accent }
+                    UiIcon { x: 46; y: 9; width: 18; height: 18; name: "moon"; tint: window.dark ? "white" : window.muted }
+                }
+            }
+            Button {
+                id: settingsButton
+                text: "⚙"; font.pixelSize: 18
+                Layout.preferredWidth: 36; Layout.preferredHeight: 34
+                background: Rectangle { color: settingsButton.hovered ? window.hover : "transparent"; radius: 9 }
+                onClicked: settingsPopup.open()
+                Rectangle {
+                    anchors.top: parent.top; anchors.right: parent.right
+                    width: 9; height: 9; radius: 5; color: window.accent
+                    visible: window.updateNames.length > 0
+                }
+                ToolTip.visible: hovered; ToolTip.text: "Настройки"
+            }
+            Button {
+                id: minimizeButton
+                text: "−"; font.pixelSize: 20
+                Layout.preferredWidth: 36; Layout.preferredHeight: 34
+                background: Rectangle { color: minimizeButton.hovered ? window.hover : "transparent"; radius: 9 }
+                onClicked: window.showMinimized()
+            }
+            Button {
+                id: maximizeButton
+                text: window.visibility === Window.Maximized ? "❐" : "□"; font.pixelSize: 19
+                Layout.preferredWidth: 36; Layout.preferredHeight: 34
+                background: Rectangle { color: maximizeButton.hovered ? window.hover : "transparent"; radius: 9 }
+                onClicked: window.visibility === Window.Maximized ? window.showNormal() : window.showMaximized()
+            }
+            Button {
+                id: closeButton
+                text: "×"; font.pixelSize: 22
+                Layout.preferredWidth: 36; Layout.preferredHeight: 34
+                background: Rectangle { color: closeButton.hovered ? window.dangerSoft : "transparent"; radius: 9 }
+                onClicked: window.close()
+            }
+        }
+    }
+
+    footer: Rectangle {
+        implicitHeight: 48
+        color: window.chrome
+        border.color: window.line
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 28
+            anchors.rightMargin: 28
+            spacing: 16
+            UiIcon { name: "layers"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+            Label { text: "Активных задач: " + window.activeCount(); color: window.muted; font.pixelSize: 12 }
+            Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: window.line }
+            Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: backend.queuePaused ? window.warning : window.activeCount() > 0 ? window.warning : window.success }
+            Label { text: backend.queuePaused ? "Загрузки на паузе" : window.activeCount() > 0 ? "Идёт загрузка" : "Готово к загрузке"; color: window.muted; font.pixelSize: 12 }
+            Item { Layout.fillWidth: true }
+            Label { text: backend.analyzing ? "Анализ ссылки…" : ""; color: window.muted }
+            Label { visible: backend.channelScanning; text: "Сканирование канала…"; color: window.muted }
+        }
+    }
+
+    ScrollView {
+        id: viewport
+        anchors.fill: parent
+        contentWidth: availableWidth
+        clip: true
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ColumnLayout {
+            width: Math.max(0, viewport.availableWidth - 56)
+            x: 28
+            spacing: 11
+            Item { Layout.preferredHeight: 3 }
+
+            RowLayout {
+                Layout.fillWidth: true
+                UiIcon { name: "link"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                Label { text: "Ссылка"; color: window.muted; font.pixelSize: 15; Layout.fillWidth: true }
+                Button {
+                    id: channelButton
+                    text: "Выкачать канал"
+                    enabled: urlInput.text.length > 0
+                    Layout.preferredWidth: 144; Layout.preferredHeight: 32
+                    font.pixelSize: 12; font.bold: true
+                    contentItem: Text {
+                        text: channelButton.text; font: channelButton.font
+                        color: channelButton.enabled ? window.secondary : window.disabledInk
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 9
+                        color: channelButton.hovered && channelButton.enabled ? window.hover : window.field
+                        border.color: window.stroke
+                    }
+                    onClicked: channelPopup.open()
+                }
+                Button {
+                    id: analyzeButton
+                    text: backend.analyzing ? "Анализ…" : "Анализировать"
+                    enabled: urlInput.text.length > 0 && !backend.analyzing
+                    Layout.preferredWidth: 128; Layout.preferredHeight: 32
+                    font.pixelSize: 12; font.bold: true
+                    contentItem: Text {
+                        text: analyzeButton.text
+                        color: analyzeButton.enabled ? window.accentInk : window.disabledInk
+                        font: analyzeButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 9
+                        color: analyzeButton.enabled ? (analyzeButton.hovered ? window.accentHover : window.accentSoft) : window.faint
+                        border.color: analyzeButton.enabled ? window.accentLine : window.stroke
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
+                    onClicked: backend.analyze(urlInput.text)
+                }
+            }
+            Item {
+                Layout.fillWidth: true; Layout.preferredHeight: 46
+                TextField {
+                    id: urlInput
+                    anchors.fill: parent
+                    leftPadding: 16; rightPadding: 52
+                    font.pixelSize: 16
+                    selectByMouse: true
+                    placeholderText: "https://www.youtube.com/watch?v=…"
+                    placeholderTextColor: window.disabledInk
+                    color: window.ink
+                    background: Rectangle {
+                        radius: 11; color: window.field
+                        border.width: 1
+                        border.color: urlInput.activeFocus ? window.accent : urlInput.hovered ? window.strongLine : window.stroke
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
+                    }
+                    onAccepted: backend.analyze(text)
+                }
+                Button {
+                    id: pasteButton
+                    anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
+                    width: 38; height: 34
+                    contentItem: UiIcon { name: "copy"; tint: pasteButton.hovered ? window.accent : window.secondary }
+                    background: Rectangle { color: pasteButton.hovered ? window.hover : window.inset; radius: 9 }
+                    onClicked: { urlInput.text=backend.pasteUrl(); if (urlInput.text.length) backend.analyze(urlInput.text) }
+                    ToolTip.visible: hovered; ToolTip.text: "Вставить из буфера"
+                }
+            }
+            Label {
+                visible: backend.error.length > 0
+                text: backend.error; color: window.dangerInk; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            Rectangle {
+                visible: !!backend.video.title
+                Layout.fillWidth: true; Layout.preferredHeight: visible ? 86 : 0
+                radius: 13; color: window.panel
+                border.color: window.line
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 8; spacing: 12
+                    Rectangle {
+                        Layout.preferredWidth: 116; Layout.preferredHeight: 68
+                        radius: 9; color: window.inset; clip: true
+                        Image {
+                            id: analyzedThumbnail
+                            anchors.fill: parent
+                            source: backend.video.thumbnail || ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            sourceSize.width: 320; sourceSize.height: 180
+                        }
+                        Label { anchors.centerIn: parent; visible: analyzedThumbnail.status !== Image.Ready; text: "▷"; color: window.muted; font.pixelSize: 26 }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { Layout.fillWidth: true; text: backend.video.title || ""; color: window.ink; font.pixelSize: 14; elide: Text.ElideRight }
+                        Label { Layout.fillWidth: true; text: (backend.video.uploader || "") + "   ·   " + (backend.video.duration || ""); color: window.muted; font.pixelSize: 12; elide: Text.ElideRight }
+                    }
+                }
+            }
+            Item { Layout.preferredHeight: 2 }
+
+            RowLayout {
+                Layout.fillWidth: true; spacing: 18
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    RowLayout {
+                        spacing: 8
+                        UiIcon { name: "monitor"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                        Label { text: "Качество"; color: window.muted; font.pixelSize: 15 }
+                    }
+                    StyledCombo { id: qualityChoice; Layout.fillWidth: true; model: window.qualityOptions(); enabled: backend.videoFormats.length > 0 }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    RowLayout {
+                        spacing: 8
+                        UiIcon { name: "film"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                        Label { text: "FPS"; color: window.muted; font.pixelSize: 15 }
+                    }
+                    StyledCombo { id: fpsChoice; Layout.fillWidth: true; model: window.fpsOptions(); enabled: backend.videoFormats.length > 0 }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 1; spacing: 6
+                    RowLayout {
+                        spacing: 8
+                        UiIcon { name: "videoFile"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                        Label { text: "Формат"; color: window.muted; font.pixelSize: 15 }
+                    }
+                    StyledCombo { id: formatChoice; Layout.fillWidth: true; model: window.formatOptions(); enabled: backend.videoFormats.length > 0 }
+                }
+            }
+            Item { Layout.preferredHeight: 1 }
+
+            RowLayout {
+                Layout.fillWidth: true
+                RowLayout {
+                    spacing: 8
+                    UiIcon { name: "music"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                    Label { text: "Аудиодорожка"; color: window.muted; font.pixelSize: 15 }
+                }
+                Item { Layout.fillWidth: true }
+                StyledCheckBox {
+                    id: preferRussian
+                    text: "Предпочитать русский оригинал"
+                    font.pixelSize: 12
+                    onCheckedChanged: window.pickRussian()
+                }
+            }
+            StyledCombo {
+                id: audioChoice
+                Layout.fillWidth: true
+                model: window.audioOptions()
+                enabled: !!window.currentVideo() && !window.currentVideo().hasAudio && backend.audioFormats.length > 0
+                onCountChanged: window.pickRussian()
+            }
+            Label {
+                visible: window.russianMissing
+                text: "Оригинальная русская дорожка не найдена. Снимите предпочтение и выберите доступную дорожку."
+                color: window.warning; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            Item { Layout.preferredHeight: 1 }
+
+            RowLayout {
+                spacing: 8
+                FolderIcon { Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                Label { text: "Папка сохранения"; color: window.muted; font.pixelSize: 15 }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 18
+                Item {
+                    Layout.fillWidth: true; Layout.preferredHeight: 46
+                    Rectangle { anchors.fill: parent; radius: 11; color: window.field; border.width: 1; border.color: window.stroke }
+                    Label {
+                        anchors.left: parent.left; anchors.leftMargin: 16; anchors.right: folderButton.left; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: backend.downloadFolder; font.pixelSize: 15; color: window.ink; elide: Text.ElideMiddle
+                    }
+                    Button {
+                        id: folderButton
+                        anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
+                        width: 40; height: 34
+                        contentItem: FolderIcon {
+                            tint: folderButton.hovered ? window.accent : window.secondary
+                        }
+                        background: Rectangle { radius: 9; color: folderButton.hovered ? window.hover : window.inset }
+                        onClicked: backend.chooseFolder()
+                        ToolTip.visible: hovered; ToolTip.text: "Выбрать папку"
+                    }
+                }
+                Button {
+                    id: downloadButton
+                    Layout.preferredWidth: 190; Layout.preferredHeight: 48
+                    text: "Скачать"; font.pixelSize: 16; font.bold: true
+                    enabled: urlInput.text.trim() === backend.video.sourceUrl && !!window.currentVideo() && (!window.russianMissing || window.currentVideo().hasAudio) &&
+                             (window.currentVideo().hasAudio || (backend.audioFormats.length > 0 && audioChoice.currentValue))
+                    palette.buttonText: "white"
+                    contentItem: Item {
+                        opacity: downloadButton.enabled ? 1 : 0.9
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 8
+                            UiIcon { name: "download"; width: 20; height: 20; tint: "#ffffff" }
+                            Text { text: downloadButton.text; font: downloadButton.font; color: "#ffffff"; height: 20; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 11
+                        opacity: downloadButton.enabled ? 1 : 0.7
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: downloadButton.hovered ? window.primaryHoverTop : window.primaryTop }
+                            GradientStop { position: 1; color: downloadButton.hovered ? window.primaryHover : window.primary }
+                        }
+                    }
+                    onClicked: backend.enqueue(window.currentVideo().id, window.currentVideo().hasAudio ? "" : audioChoice.currentValue)
+                }
+            }
+            Label {
+                visible: !!window.currentVideo()
+                text: "Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио."
+                color: window.muted; font.pixelSize: 11
+            }
+            Item { Layout.preferredHeight: 3 }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+
+            GridLayout {
+                columns: window.width >= 970 ? 2 : 1
+                Layout.fillWidth: true
+                rowSpacing: 8; columnSpacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    RowLayout {
+                        spacing: 9
+                        UiIcon { name: "list"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; tint: window.ink }
+                        Label { text: "Очередь загрузок"; color: window.ink; font.pixelSize: 19; font.bold: true }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        id: importButton
+                        text: "Импорт TXT"; font.pixelSize: 12
+                        Layout.preferredHeight: 34; horizontalPadding: 14
+                        background: Rectangle { radius: 9; color: importButton.hovered ? window.hover : window.field; border.color: window.stroke }
+                        onClicked: window.importMessage=backend.importUrls()
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+                    QueueActionButton {
+                        text: "Остановить все"
+                        iconName: "pause"
+                        enabled: !backend.queuePaused && window.activeCount() > 0
+                        onClicked: backend.stopAll()
+                    }
+                    QueueActionButton {
+                        text: "Продолжить все"
+                        iconName: "play"
+                        enabled: backend.queuePaused || window.resumableCount() > 0
+                        onClicked: backend.resumeAll()
+                    }
+                    QueueActionButton {
+                        id: clearHistoryButton
+                        text: "Удалить историю"
+                        iconName: "trash"
+                        danger: true
+                        enabled: clearHistoryPopup.history > 0 || clearHistoryPopup.paused > 0
+                        onClicked: clearHistoryPopup.open()
+                    }
+                }
+            }
+            Label { visible: importMessage.length > 0; text: importMessage; color: window.muted }
+
+            Rectangle {
+                visible: backend.tasks.length === 0
+                Layout.fillWidth: true; Layout.preferredHeight: 78
+                radius: 13; color: window.panel; border.color: window.line
+                Column {
+                    anchors.centerIn: parent; spacing: 7
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Очередь пока пуста"; color: window.ink; font.pixelSize: 15 }
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: "После анализа выберите параметры и нажмите «Скачать»"; color: window.muted; font.pixelSize: 12 }
+                }
+            }
+            Repeater {
+                model: window.queueItems()
+                delegate: Rectangle {
+                    id: taskCard
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: modelData.task.error ? 112 : 90
+                    radius: 13; color: window.panel
+                    border.color: window.line
+                    clip: true
+                    ColumnLayout {
+                        anchors.fill: parent; spacing: 0
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: taskCard.modelData.task.error ? 112 : 90
+                            RowLayout {
+                                anchors.fill: parent; anchors.margins: 12
+                                spacing: 16
+                                Rectangle {
+                                    Layout.preferredWidth: 112; Layout.preferredHeight: 66
+                                    radius: 9; color: window.inset; clip: true
+                                    Image {
+                                        id: queueThumbnail
+                                        anchors.fill: parent
+                                        source: taskCard.modelData.task.thumbnail || ""
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        sourceSize.width: 320; sourceSize.height: 180
+                                    }
+                                    Label { anchors.centerIn: parent; visible: queueThumbnail.status !== Image.Ready; text: "▷"; color: window.muted; font.pixelSize: 24 }
+                                    Label {
+                                        visible: !!taskCard.modelData.task.duration
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+                                        text: taskCard.modelData.task.duration || ""; color: "white"; font.pixelSize: 11
+                                        background: Rectangle { color: "#b8000000"; radius: 4 }
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label {
+                                        Layout.fillWidth: true; elide: Text.ElideRight
+                                        text: taskCard.modelData.task.title || taskCard.modelData.task.url
+                                        color: window.ink; font.pixelSize: 15
+                                    }
+                                    Label {
+                                        text: (taskCard.modelData.task.quality || "Видео") + "   ·   " + (taskCard.modelData.task.ext || "Авто") +
+                                              (taskCard.modelData.task.fps ? "   ·   " + taskCard.modelData.task.fps + " FPS" : "") +
+                                              "   ·   " + taskCard.modelData.task.state
+                                        color: window.muted; font.pixelSize: 12
+                                    }
+                                    Item { Layout.preferredHeight: 2 }
+                                    ProgressBar {
+                                        id: taskProgress
+                                        Layout.fillWidth: true; Layout.preferredHeight: 7
+                                        from: 0; to: 100; value: taskCard.modelData.task.progress || 0
+                                        background: Rectangle { radius: 4; color: window.inset }
+                                        contentItem: Rectangle { implicitHeight: 7; radius: 4; color: window.accent; width: taskProgress.visualPosition * taskProgress.width }
+                                    }
+                                    Label {
+                                        visible: !!taskCard.modelData.task.error
+                                        text: taskCard.modelData.task.error || ""; color: window.dangerInk
+                                        Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 11
+                                    }
+                                }
+                                ColumnLayout {
+                                    spacing: 3; Layout.preferredWidth: 88
+                                    Label {
+                                        Layout.alignment: Qt.AlignRight
+                                        text: Math.round(taskCard.modelData.task.progress || 0) + "%"
+                                        color: window.muted; font.pixelSize: 15
+                                    }
+                                    Label { Layout.alignment: Qt.AlignRight; text: taskCard.modelData.task.speed || ""; color: window.muted; font.pixelSize: 11 }
+                                }
+                            }
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => {
+                            window.contextTaskId = taskCard.modelData.task.id
+                            window.contextTaskTitle = taskCard.modelData.task.title || taskCard.modelData.task.url
+                            window.contextTaskState = taskCard.modelData.task.state
+                            const point = taskCard.mapToItem(window.contentItem, mouse.x, mouse.y)
+                            taskContextMenu.x = Math.max(8, Math.min(point.x, window.width - taskContextMenu.width - 8))
+                            taskContextMenu.y = Math.max(8, Math.min(point.y, window.height - taskContextMenu.height - 8))
+                            taskContextMenu.open()
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                visible: backend.tasks.length > 100
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true; color: window.muted; font.pixelSize: 12
+                    text: "Показаны " + (window.queueStartIndex()+1) + "–" +
+                          Math.min(backend.tasks.length,window.queueStartIndex()+100) + " из " + backend.tasks.length
+                }
+                Button { text: "Ранее"; enabled: window.queueStartIndex()>0; onClicked: window.queuePageStart=Math.max(0,window.queueStartIndex()-100) }
+                Button { text: "К текущей"; visible: window.queuePageStart>=0; onClicked: window.queuePageStart=-1 }
+                Button { text: "Далее"; enabled: window.queueStartIndex()+100<backend.tasks.length; onClicked: window.queuePageStart=window.queueStartIndex()+100 }
+            }
+            Item { Layout.preferredHeight: 10 }
+        }
+    }
+
+    Menu {
+        id: taskContextMenu
+        parent: window.contentItem
+        width: 208
+        height: 98
+        padding: 6
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle {
+            radius: 10
+            color: window.popup
+            border.color: window.strongLine
+        }
+        MenuItem {
+            id: taskToggleAction
+            height: 38
+            text: window.contextTaskState === "Загрузка" || window.contextTaskState === "В очереди" ? "Остановить" : "Продолжить"
+            enabled: window.contextTaskState !== "Готово"
+            contentItem: RowLayout {
+                spacing: 10
+                UiIcon {
+                    name: taskToggleAction.text === "Остановить" ? "pause" : "play"
+                    Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                    tint: taskToggleAction.enabled ? window.secondary : window.disabledInk
+                }
+                Label { text: taskToggleAction.text; color: taskToggleAction.enabled ? window.ink : window.disabledInk; font.pixelSize: 13 }
+                Item { Layout.fillWidth: true }
+            }
+            background: Rectangle { radius: 6; color: taskToggleAction.highlighted ? window.hover : "transparent" }
+            onTriggered: {
+                if (text === "Остановить") backend.pauseTask(window.contextTaskId)
+                else backend.resumeTask(window.contextTaskId)
+            }
+        }
+        MenuSeparator {
+            height: 10
+            contentItem: Rectangle { height: 1; color: window.line; anchors.verticalCenter: parent.verticalCenter }
+        }
+        MenuItem {
+            id: taskDeleteAction
+            height: 38
+            text: "Удалить"
+            contentItem: RowLayout {
+                spacing: 10
+                UiIcon { name: "trash"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.dangerInk }
+                Label { text: taskDeleteAction.text; color: window.dangerInk; font.pixelSize: 13 }
+                Item { Layout.fillWidth: true }
+            }
+            background: Rectangle { radius: 6; color: taskDeleteAction.highlighted ? window.dangerSoft : "transparent" }
+            onTriggered: {
+                window.deleteTaskId = window.contextTaskId
+                window.deleteTaskTitle = window.contextTaskTitle
+                deleteTaskPopup.open()
+            }
+        }
+    }
+
+    Popup {
+        id: deleteTaskPopup
+        x: (window.width - width) / 2
+        y: (window.height - height) / 2
+        width: Math.min(430, window.width - 48)
+        height: 218
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 20; spacing: 12
+            Label { text: "Удалить задачу?"; font.pixelSize: 18; font.bold: true; color: window.ink }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: window.deleteTaskTitle
+                elide: Text.ElideRight; maximumLineCount: 2
+                color: window.secondary; font.pixelSize: 13
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "Загрузка остановится, запись исчезнет из очереди. Скачанные файлы останутся на диске."
+                color: window.muted; font.pixelSize: 12
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                DialogButton { text: "Отмена"; onClicked: deleteTaskPopup.close() }
+                Button {
+                    id: confirmDeleteTask
+                    palette.buttonText: "white"
+                    text: "Удалить"
+                    onClicked: {
+                        backend.removeTask(window.deleteTaskId)
+                        deleteTaskPopup.close()
+                    }
+                    background: Rectangle { radius: 9; color: confirmDeleteTask.hovered ? "#965162" : "#784454" }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: clearHistoryPopup
+        readonly property int history: window.historyCount()
+        readonly property int paused: window.pausedCount()
+        readonly property int selected: history + (includePaused.checked ? paused : 0)
+        property var files: []
+        function refreshFiles() {
+            files = deleteFromDisk.checked ? backend.historyFiles(includePaused.checked) : []
+        }
+        onAboutToShow: {
+            deleteFromDisk.checked=false
+            includePaused.checked=false
+            files=[]
+        }
+        x: (window.width - width) / 2
+        y: (window.height - height) / 2
+        width: Math.min(460, window.width - 48)
+        height: deleteFromDisk.checked ? 394 : 306
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 20; spacing: 12
+            Label { text: "Удалить историю загрузок?"; font.pixelSize: 18; font.bold: true; color: window.ink }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: clearHistoryPopup.history > 0
+                      ? "Завершённые, отменённые и неудачные загрузки будут удалены из истории (" + clearHistoryPopup.history + ")."
+                      : "История пуста. Можно удалить приостановленные загрузки из очереди."
+                color: window.muted; font.pixelSize: 13
+            }
+            StyledCheckBox {
+                id: includePaused
+                onToggled: clearHistoryPopup.refreshFiles()
+                enabled: clearHistoryPopup.paused > 0
+                text: "Удалить и приостановленные загрузки (" + clearHistoryPopup.paused + ")"
+                font.pixelSize: 14
+            }
+            StyledCheckBox {
+                id: deleteFromDisk
+                text: "Удалить с диска"
+                font.pixelSize: 14
+                onToggled: clearHistoryPopup.refreshFiles()
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: !deleteFromDisk.checked ? "Файлы на диске сохранятся."
+                    : clearHistoryPopup.files.length
+                      ? "В корзину будут перемещены только файлы из списка (" + clearHistoryPopup.files.length + ")."
+                      : "Нет подтверждённых файлов. Удалятся только записи. У старых загрузок пути не сохранялись."
+                color: deleteFromDisk.checked ? window.warning : window.muted
+                font.pixelSize: 13
+            }
+            ListView {
+                visible: deleteFromDisk.checked && count > 0
+                Layout.fillWidth: true; Layout.preferredHeight: 65
+                clip: true
+                model: clearHistoryPopup.files
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Label {
+                    required property string modelData
+                    width: ListView.view.width - 16
+                    text: modelData; textFormat: Text.PlainText
+                    color: window.secondary; font.pixelSize: 12
+                    elide: Text.ElideMiddle
+                    height: 21
+                    HoverHandler { id: fileHover }
+                    ToolTip.visible: fileHover.hovered
+                    ToolTip.text: modelData
+                }
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                DialogButton { text: "Отмена"; onClicked: clearHistoryPopup.close() }
+                Button {
+                    id: confirmClearHistory
+                    palette.buttonText: "white"
+                    text: "Удалить (" + clearHistoryPopup.selected + ")"
+                    enabled: clearHistoryPopup.selected > 0
+                    Layout.preferredHeight: 35; horizontalPadding: 16
+                    onClicked: { backend.clearHistory(includePaused.checked, deleteFromDisk.checked ? clearHistoryPopup.files : []); clearHistoryPopup.close() }
+                    background: Rectangle { radius: 9; color: !confirmClearHistory.enabled ? window.inset : confirmClearHistory.hovered ? "#965162" : "#784454" }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: channelPopup
+        x: (window.width - width) / 2
+        y: (window.height - height) / 2
+        width: Math.min(480, window.width - 48)
+        height: 320
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 20; spacing: 10
+            Label { text: "Выкачать канал"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала."
+                color: window.muted; font.pixelSize: 13
+            }
+            Label { text: "Примерное качество"; color: window.muted; font.pixelSize: 13 }
+            StyledCombo {
+                id: channelQuality
+                Layout.fillWidth: true
+                model: [
+                    {label:"360p",value:360},{label:"480p",value:480},{label:"720p",value:720},
+                    {label:"1080p · Full HD",value:1080},{label:"1440p",value:1440},
+                    {label:"2160p · 4K",value:2160},{label:"Максимально доступное",value:0}
+                ]
+                currentIndex: 3
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции."
+                color: window.muted; font.pixelSize: 11
+            }
+            Label {
+                visible: backend.channelStatus.length > 0
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: backend.channelStatus; color: window.accentInk; font.pixelSize: 12
+                maximumLineCount: 3; elide: Text.ElideRight
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Item { Layout.fillWidth: true }
+                Button { visible: backend.channelScanning; text: "Отмена"; onClicked: backend.cancelChannel() }
+                DialogButton { text: "Закрыть"; onClicked: channelPopup.close() }
+                Button {
+                    id: startChannelButton
+                    palette.buttonText: "white"
+                    text: backend.channelScanning ? "Получаем список…" : "Начать загрузку"
+                    enabled: !backend.channelScanning
+                    onClicked: backend.scanChannel(urlInput.text,channelQuality.currentValue)
+                    background: Rectangle {
+                        radius: 9
+                        color: startChannelButton.enabled ? window.primary : window.inset
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        id: updateToast
+        anchors.right: parent.right; anchors.bottom: parent.bottom
+        anchors.margins: 18
+        z: 100
+        width: 336; height: 82; radius: 14
+        visible: window.unseenUpdate && !settingsPopup.visible && !installer.busy
+        color: updateLink.hovered ? window.accentHover : window.accentSoft
+        border.color: window.accentLine
+        Button {
+            id: updateLink
+            anchors.fill: parent; anchors.rightMargin: 42
+            background: Item {}
+            Accessible.name: "Обновить " + window.updateNames
+            contentItem: Column {
+                leftPadding: 12; topPadding: 8; spacing: 5
+                Label { text: "Доступно обновление"; color: window.ink; font.pixelSize: 15; font.bold: true }
+                Label { text: window.updateNames + "  ·  Открыть настройки →"; color: window.accentInk; font.pixelSize: 13 }
+            }
+            onClicked: settingsPopup.open()
+        }
+        ToolButton {
+            anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5
+            text: "×"; font.pixelSize: 19; palette.buttonText: window.accentInk
+            Accessible.name: "Скрыть уведомление"
+            onClicked: window.dismissUpdates()
+        }
+    }
+
+    Popup {
+        id: settingsPopup
+        onOpened: window.dismissUpdates()
+        onClosed: window.dismissUpdates()
+        x: (window.width - width) / 2
+        y: (window.height - height) / 2
+        width: Math.min(480, window.width - 48)
+        height: Math.min(window.height-30, Math.max(368,settingsBody.implicitHeight+64))
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        ColumnLayout {
+            id: settingsBody
+            anchors.fill: parent; anchors.margins: 18; spacing: 9
+            Label { text: "Настройки инструментов"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            Label { text: backend.resolvedYtDlpPath ? "yt-dlp · установлен" : "yt-dlp · не найден"; color: window.muted }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                TextField {
+                    Layout.fillWidth: true; text: backend.ytDlpPath || backend.resolvedYtDlpPath
+                    Layout.preferredHeight: 40
+                    placeholderText: "Автоматический поиск"
+                    placeholderTextColor: window.disabledInk
+                    color: window.ink; font.pixelSize: 13
+                    background: Rectangle { radius: 9; color: window.field; border.color: window.stroke }
+                    onEditingFinished: backend.ytDlpPath=text
+                }
+                Button {
+                    id: installYtButton
+                    Layout.preferredHeight: 40; Layout.preferredWidth: 105
+                    text: window.toolButtonText(installer.ytState,backend.resolvedYtDlpPath)
+                    enabled: !installer.busy && installer.ytState !== "current" && installer.ytState !== "checking"
+                    palette.disabled.buttonText: installer.ytState === "current" ? window.success : window.disabledInk
+                    font.pixelSize: 13; palette.buttonText: "#ffffff"
+                    background: Rectangle { radius: 9; color: installYtButton.enabled ? window.primary : window.inset }
+                    onClicked: installer.installYtDlp()
+                }
+            }
+            Label { text: backend.resolvedFFmpegPath ? "FFmpeg + ffprobe · уже доступны" : "FFmpeg + ffprobe · не найдены"; color: window.muted }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                TextField {
+                    Layout.fillWidth: true; text: backend.ffmpegPath || backend.resolvedFFmpegPath
+                    Layout.preferredHeight: 40
+                    placeholderText: "Автоматический поиск"
+                    placeholderTextColor: window.disabledInk
+                    color: window.ink; font.pixelSize: 13
+                    background: Rectangle { radius: 9; color: window.field; border.color: window.stroke }
+                    onEditingFinished: backend.ffmpegPath=text
+                }
+                Button {
+                    id: installFfButton
+                    Layout.preferredHeight: 40; Layout.preferredWidth: 105
+                    text: window.toolButtonText(installer.ffState,backend.resolvedFFmpegPath)
+                    enabled: !installer.busy && installer.ffState !== "current" && installer.ffState !== "checking"
+                    palette.disabled.buttonText: installer.ffState === "current" ? window.success : window.disabledInk
+                    font.pixelSize: 13; palette.buttonText: "#ffffff"
+                    background: Rectangle { radius: 9; color: installFfButton.enabled ? window.primary : window.inset }
+                    onClicked: installer.installFFmpeg()
+                }
+            }
+            DialogButton {
+                text: "Найти установленный FFmpeg · без скачивания"
+                enabled: !installer.busy
+                font.pixelSize: 12
+                onClicked: backend.useExistingFFmpeg()
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                visible: installer.ytState === "unknown" || installer.ffState === "unknown"
+                color: window.warning; font.pixelSize: 12
+                text: "Не удалось проверить " + [installer.ytState === "unknown" ? "yt-dlp" : "",
+                      installer.ffState === "unknown" ? "FFmpeg" : ""].filter(name => name.length).join(" и ") + ". Можно обновить вручную."
+            }
+            Label {
+                visible: installer.status.length > 0
+                text: installer.status; color: window.accentInk
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            ProgressBar {
+                visible: installer.busy
+                Layout.fillWidth: true
+                from: 0; to: 100; value: installer.progress
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true
+                DialogButton {
+                    text: "Проверить обновления"
+                    enabled: !installer.busy && installer.ytState !== "checking" && installer.ffState !== "checking"
+                    onClicked: installer.checkUpdates()
+                }
+                Item { Layout.fillWidth: true }
+                DialogButton { visible: installer.busy; text: "Отмена"; onClicked: installer.cancel() }
+                Button {
+                    text: "Готово"
+                    Layout.preferredHeight: 35; horizontalPadding: 18
+                    palette.buttonText: "white"
+                    background: Rectangle { radius: 9; color: parent.hovered ? window.primaryHover : window.primary }
+                    onClicked: settingsPopup.close()
+                }
+            }
+        }
+    }
+}

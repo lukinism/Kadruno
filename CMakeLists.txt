@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.24)
+project(Kadruno VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Network Sql Widgets Test)
+qt_standard_project_setup(REQUIRES 6.8)
+set(MEDIA_BACKEND_SOURCES
+    src/MediaBackend.hpp src/MediaBackend.cpp
+    src/FormatSelector.hpp src/FormatSelector.cpp
+    src/ThumbnailSelector.hpp src/ThumbnailSelector.cpp
+    src/ChannelPlan.hpp src/ChannelPlan.cpp
+)
+qt_add_executable(Kadruno src/main.cpp ${MEDIA_BACKEND_SOURCES}
+    src/ToolInstaller.hpp src/ToolInstaller.cpp
+)
+if(WIN32)
+  target_sources(Kadruno PRIVATE src/Kadruno.rc)
+  target_include_directories(Kadruno PRIVATE src)
+endif()
+qt_add_qml_module(Kadruno URI Kadruno VERSION 1.0
+    QML_FILES qml/Main.qml qml/UiIcon.qml
+    RESOURCES qml/Kadruno.png)
+target_link_libraries(Kadruno PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets)
+set_target_properties(Kadruno PROPERTIES WIN32_EXECUTABLE TRUE)
+include(GNUInstallDirs)
+install(TARGETS Kadruno BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+qt_generate_deploy_qml_app_script(TARGET Kadruno OUTPUT_SCRIPT deploy_script)
+install(SCRIPT ${deploy_script})
+include(CTest)
+if(BUILD_TESTING)
+  qt_add_executable(media_backend_test tests/MediaBackendTest.cpp src/ToolInstaller.cpp ${MEDIA_BACKEND_SOURCES})
+  target_include_directories(media_backend_test PRIVATE src)
+  target_link_libraries(media_backend_test PRIVATE Qt6::Widgets Qt6::Sql Qt6::Test Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+  add_test(NAME media_backend_test COMMAND media_backend_test)
+  qt_add_executable(format_selector_test tests/FormatSelectorTest.cpp src/FormatSelector.hpp src/FormatSelector.cpp)
+  target_include_directories(format_selector_test PRIVATE src)
+  target_link_libraries(format_selector_test PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME format_selector_test COMMAND format_selector_test)
+  qt_add_executable(tool_installer_test tests/ToolInstallerTest.cpp src/ToolInstaller.hpp src/ToolInstaller.cpp)
+  target_include_directories(tool_installer_test PRIVATE src)
+  target_link_libraries(tool_installer_test PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+  add_test(NAME tool_installer_test COMMAND tool_installer_test)
+  qt_add_executable(thumbnail_selector_test tests/ThumbnailSelectorTest.cpp src/ThumbnailSelector.hpp src/ThumbnailSelector.cpp)
+  target_include_directories(thumbnail_selector_test PRIVATE src)
+  target_link_libraries(thumbnail_selector_test PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME thumbnail_selector_test COMMAND thumbnail_selector_test)
+  qt_add_executable(channel_plan_test tests/ChannelPlanTest.cpp src/ChannelPlan.hpp src/ChannelPlan.cpp src/FormatSelector.hpp src/FormatSelector.cpp src/ThumbnailSelector.hpp src/ThumbnailSelector.cpp)
+  target_include_directories(channel_plan_test PRIVATE src)
+  target_link_libraries(channel_plan_test PRIVATE Qt6::Core Qt6::Test)
+  add_test(NAME channel_plan_test COMMAND channel_plan_test)
+endif()

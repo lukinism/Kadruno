@@ -1,0 +1,119 @@
+#pragma once
+#include <QObject>
+#include <QProcess>
+#include <QJsonObject>
+#include <QSqlDatabase>
+#include <QTimer>
+#include <QVariantList>
+
+class MediaBackend final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY darkThemeChanged)
+    Q_PROPERTY(bool analyzing READ analyzing NOTIFY analyzingChanged)
+    Q_PROPERTY(bool channelScanning READ channelScanning NOTIFY channelChanged)
+    Q_PROPERTY(QString channelStatus READ channelStatus NOTIFY channelChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QVariantMap video READ video NOTIFY videoChanged)
+    Q_PROPERTY(QVariantList videoFormats READ videoFormats NOTIFY videoChanged)
+    Q_PROPERTY(QVariantList audioFormats READ audioFormats NOTIFY videoChanged)
+    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
+    Q_PROPERTY(bool queuePaused READ queuePaused NOTIFY queuePausedChanged)
+    Q_PROPERTY(QString downloadFolder READ downloadFolder WRITE setDownloadFolder NOTIFY settingsChanged)
+    Q_PROPERTY(QString ytDlpPath READ ytDlpPath WRITE setYtDlpPath NOTIFY settingsChanged)
+    Q_PROPERTY(QString ffmpegPath READ ffmpegPath WRITE setFfmpegPath NOTIFY settingsChanged)
+    Q_PROPERTY(QString resolvedYtDlpPath READ resolvedYtDlpPath NOTIFY settingsChanged)
+    Q_PROPERTY(QString resolvedFFmpegPath READ resolvedFFmpegPath NOTIFY settingsChanged)
+public:
+    explicit MediaBackend(QObject *parent=nullptr);
+    ~MediaBackend() override;
+    bool darkTheme() const { return m_darkTheme; }
+    void setDarkTheme(bool dark);
+    bool analyzing() const { return m_analyzing; }
+    bool channelScanning() const { return m_channelScanning; }
+    QString channelStatus() const { return m_channelStatus; }
+    QString error() const { return m_error; }
+    QVariantMap video() const { return m_video; }
+    QVariantList videoFormats() const { return m_videos; }
+    QVariantList audioFormats() const { return m_audios; }
+    QVariantList tasks() const { return m_tasks; }
+    bool queuePaused() const { return m_queuePaused; }
+    QString downloadFolder() const { return m_folder; }
+    QString ytDlpPath() const { return m_ytDlp; }
+    QString ffmpegPath() const { return m_ffmpeg; }
+    QString resolvedYtDlpPath() const;
+    QString resolvedFFmpegPath() const;
+    void setDownloadFolder(const QString &folder);
+    void setYtDlpPath(const QString &path);
+    void setFfmpegPath(const QString &path);
+    Q_INVOKABLE void analyze(const QString &url);
+    Q_INVOKABLE void scanChannel(const QString &url,int targetHeight);
+    Q_INVOKABLE void cancelChannel();
+    Q_INVOKABLE void enqueue(const QString &videoId,const QString &audioId);
+    Q_INVOKABLE void cancel(int index);
+    Q_INVOKABLE void retry(int index);
+    Q_INVOKABLE void pauseTask(const QString &id);
+    Q_INVOKABLE void resumeTask(const QString &id);
+    Q_INVOKABLE void removeTask(const QString &id);
+    Q_INVOKABLE void stopAll();
+    Q_INVOKABLE void resumeAll();
+    Q_INVOKABLE QStringList historyFiles(bool includePaused) const;
+    Q_INVOKABLE void clearHistory(bool includePaused=false,const QStringList &approvedFiles={});
+    Q_INVOKABLE QString chooseFolder();
+    Q_INVOKABLE QString pasteUrl() const;
+    Q_INVOKABLE QString importUrls();
+    Q_INVOKABLE QString useExistingFFmpeg();
+    Q_INVOKABLE void enqueueUrl(const QString &url);
+signals:
+    void darkThemeChanged();
+    void analyzingChanged();
+    void channelChanged();
+    void errorChanged();
+    void videoChanged();
+    void tasksChanged();
+    void queuePausedChanged();
+    void settingsChanged();
+private:
+    bool validUrl(const QString &url) const;
+    void setError(const QString &message);
+    void startNext();
+    bool saveTask(int index);
+    bool appendTasks(const QVariantList &tasks);
+    QVariantMap urlTask(const QString &url) const;
+    int importStream(QIODevice &input);
+    friend class MediaBackendTest;
+    void loadTasks();
+    void updateTask(int index,const QVariantMap &changes);
+    int taskIndex(const QString &id) const;
+    void setChannelStatus(const QString &message);
+    QString executable(const QString &configured,const QString &name) const;
+    QProcess m_analysis;
+    QProcess m_channel;
+    QProcess m_download;
+    QTimer m_analysisTimeout;
+    QTimer m_channelTimeout;
+    QTimer m_downloadTimeout;
+    QByteArray m_analysisOutput;
+    QByteArray m_channelOutput;
+    QByteArray m_progressBuffer;
+    QStringList m_reportedPaths;
+    qint64 m_downloadStarted=0;
+    void rememberFiles();
+    QString m_channelError;
+    QString m_downloadError;
+    QJsonObject m_info;
+    QVariantMap m_video;
+    QVariantList m_videos,m_audios,m_tasks;
+    QString m_error,m_folder,m_ytDlp,m_ffmpeg;
+    QString m_channelStatus;
+    bool m_darkTheme=true;
+    bool m_analyzing=false;
+    bool m_channelScanning=false;
+    bool m_channelCancelled=false;
+    bool m_queuePaused=false;
+    bool m_ignoreDownloadResult=false;
+    QString m_channelFolder;
+    int m_channelTargetHeight=1080;
+    int m_active=-1;
+    int m_nextIndex=0;
+    QSqlDatabase m_db;
+};
