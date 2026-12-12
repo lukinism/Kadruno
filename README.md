@@ -3,9 +3,12 @@
 </p>
 <h1 align="center">Kadruno</h1>
 <p align="center"><strong>Video &amp; Audio Downloader</strong></p>
-<p align="center">Windows 10/11 x64 · C++20 · Qt 6.8 · MIT</p>
-
 <p align="center"><strong>Русский</strong> · <a href="README.en.md">English</a> · <a href="https://github.com/lukinism/Kadruno/issues">Сообщить об ошибке</a></p>
+
+<p align="center">
+  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip">⬇ Скачать для Windows x64 · v0.1.0</a></strong><br>
+  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.1.0">О релизе</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip.sha256">SHA-256</a> · <a href="LICENSE">MIT</a>
+</p>
 
 **Kadruno** загружает отдельные видео и целые каналы через [yt-dlp](https://github.com/yt-dlp/yt-dlp). Перед загрузкой можно выбрать разрешение, частоту кадров, кодек и звуковую дорожку. Если видео и звук идут раздельно, [FFmpeg](https://ffmpeg.org/) объединит их в один файл.
 
@@ -18,9 +21,11 @@
 
 ## Начало работы
 
-1. Если в [Releases](https://github.com/lukinism/Kadruno/releases) есть сборка для Windows, скачайте архив `Kadruno-…-win-x64.zip`, распакуйте его целиком и запустите `bin/Kadruno.exe`. Если доступны только исходники, [соберите приложение](#сборка-из-исходников).
+1. [Скачайте архив для Windows](https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip), распакуйте его целиком и запустите `bin/Kadruno.exe`. Оставьте папки `plugins`, `qml` и `translations` рядом с `bin`.
 2. Откройте настройки кнопкой ⚙. Установите **yt-dlp** и **FFmpeg** или укажите пути к уже установленным программам. Рядом с `ffmpeg.exe` должен находиться `ffprobe.exe`.
 3. Вставьте ссылку и нажмите **Анализировать**. Выберите качество, FPS, формат, аудиодорожку и папку. Нажмите **Скачать**.
+
+**Если Windows сообщает, что не найдены MSVCP140.dll или VCRUNTIME140.dll**, запустите `bin/vc_redist.x64.exe` из архива и снова откройте Kadruno.
 
 > Kadruno сохраняет видео со звуком. Отдельного режима экспорта в MP3 нет. Загружайте только материалы, которые вам разрешено сохранять.
 

@@ -3,9 +3,12 @@
 </p>
 <h1 align="center">Kadruno</h1>
 <p align="center"><strong>Video &amp; Audio Downloader</strong></p>
-<p align="center">Windows 10/11 x64 · C++20 · Qt 6.8 · MIT</p>
-
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
+
+<p align="center">
+  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip">⬇ Download for Windows x64 · v0.1.0</a></strong><br>
+  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.1.0">Release notes</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip.sha256">SHA-256</a> · <a href="LICENSE">MIT</a>
+</p>
 
 **Kadruno** downloads individual videos and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the resolution, frame rate, codec and audio track before downloading. When video and audio come as separate streams, [FFmpeg](https://ffmpeg.org/) merges them into one file.
 
@@ -20,9 +23,11 @@
 
 The interface is currently in Russian. The labels below match the buttons in the app.
 
-1. If a Windows build is available under [Releases](https://github.com/lukinism/Kadruno/releases), download the `Kadruno-…-win-x64.zip` asset, extract the entire archive and run `bin/Kadruno.exe`. If only source code is available, [build the app](#building-from-source).
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip), extract the entire ZIP and run `bin/Kadruno.exe`. Keep the `plugins`, `qml` and `translations` folders alongside `bin`.
 2. Open settings with ⚙. Install **yt-dlp** and **FFmpeg**, or enter the paths to existing installations. Keep `ffprobe.exe` next to `ffmpeg.exe`.
 3. Paste a URL and click **Анализировать** (Analyze). Select a resolution, FPS, format, audio track and destination folder. Click **Скачать** (Download).
+
+**If Windows reports a missing MSVCP140.dll or VCRUNTIME140.dll**, run `bin/vc_redist.x64.exe` from the archive and reopen Kadruno.
 
 > Kadruno saves video with audio. Standalone MP3 export is currently unavailable. Only download content you have permission to save.
 
