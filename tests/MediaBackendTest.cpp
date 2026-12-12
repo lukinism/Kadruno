@@ -323,6 +323,52 @@ private slots:
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(),0);
     }
+    void languageMouseSelection() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto window=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto context=qmlContext(window);
+        auto settings=qobject_cast<QQuickItem *>(context->objectForName("settingsButton"));
+        auto combo=qobject_cast<QQuickItem *>(context->objectForName("languageChoice"));
+        auto download=context->objectForName("downloadButton");
+        QVERIFY(settings && combo && download);
+        auto click=[window](QQuickItem *item) {
+            const auto pos=item->mapToScene(item->boundingRect().center()).toPoint();
+            QTest::mouseMove(window,pos);
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,pos);
+            QCoreApplication::processEvents();
+        };
+        click(settings);
+        QTRY_VERIFY(combo->isVisible());
+        auto popup=combo->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        auto list=popup->property("contentItem").value<QQuickItem *>();
+        QVERIFY(list);
+        QSignalSpy activated(combo,SIGNAL(activated(int)));
+        for (const int index : {2,1,0}) {
+            click(combo);
+            QTRY_VERIFY(popup->property("visible").toBool());
+            QQuickItem *row=nullptr;
+            QTRY_VERIFY(QMetaObject::invokeMethod(list,"itemAtIndex",Q_RETURN_ARG(QQuickItem *,row),Q_ARG(int,index)) && row);
+            click(row);
+            QTRY_VERIFY(!popup->property("visible").toBool());
+            const QString choice=index==2 ? "en" : index==1 ? "ru" : "auto";
+            QCOMPARE(backend.language(),choice);
+            if (choice!="auto") QCOMPARE(backend.uiLanguage(),choice);
+            QCOMPARE(combo->property("currentValue").toString(),choice);
+            QCOMPARE(QSettings().value("language").toString(),choice);
+            QCOMPARE(download->property("text").toString(),backend.uiLanguage()=="en" ? QString("Download") : QStringLiteral("Скачать"));
+            QCOMPARE(activated.count(),1);
+            QCOMPARE(activated.takeFirst().first().toInt(),index);
+        }
+    }
     void languagePreference() {
         QSettings().remove("language");
         {

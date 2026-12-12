@@ -431,7 +431,6 @@ ApplicationWindow {
             font.pixelSize: 14
             palette.text: window.ink
             background: Rectangle { radius: 7; color: optionDelegate.hovered ? window.hover : "transparent" }
-            onClicked: { combo.currentIndex=index; combo.popup.close(); combo.activated(index) }
         }
         popup: Popup {
             y: combo.height + 5

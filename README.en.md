@@ -23,7 +23,9 @@
 
 ## What’s new in 0.3.0
 
-- **Launch from the top level.** The refreshed ZIP places `Kadruno.exe` in the root and keeps DLLs in `bin`. If you already have 0.3.0, download the ZIP again to get the new layout. The version number is unchanged.
+**Fixed language selection with the mouse.** If you already have 0.3.0, download the ZIP again. The version number is unchanged, so the app will not show an update notification.
+
+- **Launch from the top level.** The refreshed ZIP places `Kadruno.exe` in the root and keeps DLLs in `bin`.
 - **English and Russian.** Choose **Settings → Interface language**. The system default selects Russian on Russian-language systems and English elsewhere. You can switch without restarting or losing your bitrate selections.
 - **Audio tracks.** When you analyze a video, tracks matching your system language appear first regardless of the interface language. You can select another track manually.
 - **Readable formats.** See labels such as 1080p · Full HD, H.264 and AAC. “Separate audio” means FFmpeg merges the selected track into the video.
