@@ -1,0 +1,25 @@
+Kadruno @VERSION@ for Windows x64
+Copyright (c) 2026 lukinism. See LICENSE at the root of this archive.
+Source: https://github.com/lukinism/Kadruno/tree/v@VERSION@
+
+This distribution uses unmodified, dynamically linked Qt 6.8.3 libraries
+and plugins under the GNU Lesser General Public License version 3.
+Copyright (C) The Qt Company Ltd. and other contributors.
+See LGPL-3.0-only.txt and GPL-3.0-only.txt in this directory.
+
+Qt source code, including third-party components and their license notices:
+https://download.qt.io/archive/qt/6.8/6.8.3/single/qt-everywhere-src-6.8.3.zip
+Qt license information: https://doc.qt.io/qt-6.8/licenses-used-in-qt.html
+
+You can replace Qt DLLs and plugins with compatible modified versions.
+Modification and reverse engineering for debugging such changes are permitted.
+The Qt SPDX files in this directory describe the upstream Qt packages.
+
+The Microsoft Visual C++ runtime and DirectX runtime components
+retain their respective license terms. The software OpenGL renderer uses Mesa.
+https://docs.mesa3d.org/license.html
+https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT
+
+yt-dlp and FFmpeg are downloaded separately at the user's request.
+https://github.com/yt-dlp/yt-dlp
+https://ffmpeg.org/legal.html

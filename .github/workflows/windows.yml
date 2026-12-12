@@ -1,0 +1,109 @@
+name: Windows
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 90
+    env:
+      KADRUNO_NETWORK_TEST: '0'
+      SIGN_RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' && vars.SIGNPATH_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          modules: qtimageformats
+      - name: Configure
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          "VSROOT=$vs" >> $env:GITHUB_ENV
+          "VCINSTALLDIR=$vs/VC/" >> $env:GITHUB_ENV
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" -DBUILD_TESTING=ON
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: cmake --install build --config Release --prefix dist
+      - name: Validate release tag and notes
+        if: github.ref_type == 'tag'
+        run: |
+          $version = (Get-Item dist/bin/Kadruno.exe).VersionInfo.ProductVersion
+          if ($env:GITHUB_REF_NAME -cne "v$version" -or !(Test-Path "docs/releases/v$version.md")) { throw 'Check tag, version and release notes' }
+      - name: Upload only Kadruno.exe for signing
+        id: unsigned
+        if: env.SIGN_RELEASE == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-kadruno
+          path: dist/bin/Kadruno.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request approval from SignPath
+        if: env.SIGN_RELEASE == 'true'
+        uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Verify signed binary
+        if: env.SIGN_RELEASE == 'true'
+        run: |
+          $signature = Get-AuthenticodeSignature signed/Kadruno.exe
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'Missing or invalid timestamped signature' }
+          Copy-Item signed/Kadruno.exe dist/bin/Kadruno.exe -Force
+      - name: Package the runtime
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
+          ./tools/package-windows.ps1 -InstallDir dist -QtDir $env:QT_ROOT_DIR -VisualStudioDir $env:VSROOT -OutputDir output -Tag $tag
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-x64
+          path: output/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2022
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-x64
+          path: output
+      - name: Publish one ZIP and include its digest in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $zip = Get-Item "output/Kadruno-$($tag.Substring(1))-win-x64.zip"
+          $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $body = Get-Content -Raw -LiteralPath "docs/releases/$tag.md"
+          "$body`n### SHA-256`n`n    $hash  $($zip.Name)" | Set-Content notes.md -Encoding utf8
+          gh release create $tag $zip.FullName --verify-tag --title "Kadruno $tag" --notes-file notes.md

@@ -23,16 +23,16 @@ constexpr auto ffArchiveName="ffmpeg-master-latest-win64-lgpl-shared.zip";
 ToolInstaller::ToolInstaller(QObject *parent):QObject(parent) {
     m_idleTimer.setSingleShot(true);
     m_idleTimer.setInterval(180000);
-    connect(&m_idleTimer,&QTimer::timeout,this,[this]{fail(QStringLiteral("Сервер долго не передаёт данные. Повторите попытку позже."));});
+    connect(&m_idleTimer,&QTimer::timeout,this,[this]{fail(QCoreApplication::translate("UI","Сервер долго не передаёт данные. Повторите попытку позже."));});
     connect(&m_process,&QProcess::readyReadStandardOutput,this,[this]{
         if (m_phase==Phase::Listing) {
             m_listing+=m_process.readAllStandardOutput();
-            if (m_listing.size()>2*1024*1024) fail(QStringLiteral("Список файлов архива слишком большой."));
+            if (m_listing.size()>2*1024*1024) fail(QCoreApplication::translate("UI","Список файлов архива слишком большой."));
         }
     });
     connect(&m_process,&QProcess::finished,this,&ToolInstaller::processFinished);
     connect(&m_process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
-        if (error==QProcess::FailedToStart) fail(QStringLiteral("Не удалось запустить tar.exe для распаковки."));
+        if (error==QProcess::FailedToStart) fail(QCoreApplication::translate("UI","Не удалось запустить tar.exe для распаковки."));
     });
 }
 ToolInstaller::~ToolInstaller() {
@@ -53,11 +53,11 @@ void ToolInstaller::installYtDlp() {begin(Tool::YtDlp);}
 void ToolInstaller::installFFmpeg() {begin(Tool::FFmpeg);}
 void ToolInstaller::begin(Tool tool) {
     if (busy()) return;
-    if (!QDir().mkpath(toolRoot())) {setStatus(QStringLiteral("Не удалось создать папку инструментов."));return;}
+    if (!QDir().mkpath(toolRoot())) {setStatus(QCoreApplication::translate("UI","Не удалось создать папку инструментов."));return;}
     m_temp=std::make_unique<QTemporaryDir>(toolRoot()+"/incoming-XXXXXX");
-    if (!m_temp->isValid()) {m_temp.reset();setStatus(QStringLiteral("Не удалось создать временную папку."));return;}
+    if (!m_temp->isValid()) {m_temp.reset();setStatus(QCoreApplication::translate("UI","Не удалось создать временную папку."));return;}
     m_tool=tool;m_progress=0;m_expectedHash.clear();m_checksumData.clear();m_listing.clear();
-    setStatus(QStringLiteral("Получение контрольной суммы…"));
+    setStatus(QCoreApplication::translate("UI","Получение контрольной суммы…"));
     request(QUrl(tool==Tool::YtDlp?ytChecksumUrl:ffChecksumUrl),Phase::Checksum);
 }
 void ToolInstaller::request(const QUrl &url,Phase phase) {
@@ -74,7 +74,7 @@ void ToolInstaller::request(const QUrl &url,Phase phase) {
     if (phase==Phase::Payload) {
         m_archivePath=m_temp->path()+"/"+(m_tool==Tool::YtDlp?"yt-dlp.exe":ffArchiveName);
         m_file=std::make_unique<QFile>(m_archivePath);
-        if (!m_file->open(QIODevice::WriteOnly)) {fail(QStringLiteral("Не удалось записать загружаемый файл."));return;}
+        if (!m_file->open(QIODevice::WriteOnly)) {fail(QCoreApplication::translate("UI","Не удалось записать загружаемый файл."));return;}
         m_hash.reset();
     }
     connect(reply,&QNetworkReply::readyRead,this,[this,reply]{
@@ -83,11 +83,11 @@ void ToolInstaller::request(const QUrl &url,Phase phase) {
         if (!chunk.isEmpty()) m_idleTimer.start();
         if (m_phase==Phase::Checksum) {
             m_checksumData+=chunk;
-            if (m_checksumData.size()>1024*1024) fail(QStringLiteral("Файл контрольных сумм слишком большой."));
+            if (m_checksumData.size()>1024*1024) fail(QCoreApplication::translate("UI","Файл контрольных сумм слишком большой."));
         } else if (m_phase==Phase::Payload && m_file) {
-            if (m_file->write(chunk)!=chunk.size()) {fail(QStringLiteral("Ошибка записи загружаемого файла."));return;}
+            if (m_file->write(chunk)!=chunk.size()) {fail(QCoreApplication::translate("UI","Ошибка записи загружаемого файла."));return;}
             m_hash.addData(chunk);
-            if (m_file->size()>(m_tool==Tool::YtDlp?100LL:400LL)*1024*1024) fail(QStringLiteral("Загружаемый файл превышает допустимый размер."));
+            if (m_file->size()>(m_tool==Tool::YtDlp?100LL:400LL)*1024*1024) fail(QCoreApplication::translate("UI","Загружаемый файл превышает допустимый размер."));
         }
     });
     connect(reply,&QNetworkReply::downloadProgress,this,[this,reply](qint64 received,qint64 total){
@@ -157,25 +157,25 @@ void ToolInstaller::replyFinished() {
     const auto tail=reply->readAll();
     reply->deleteLater();
     if (error!=QNetworkReply::NoError || status<200 || status>=300 || !trustedUrl(finalUrl)) {
-        fail(QStringLiteral("Не удалось загрузить файл из доверенного источника: ")+errorText);return;
+        fail(QCoreApplication::translate("UI","Не удалось загрузить файл из доверенного источника: ")+errorText);return;
     }
     if (m_phase==Phase::Checksum) {
         m_checksumData+=tail;
-        if (m_checksumData.size()>1024*1024) {fail(QStringLiteral("Файл контрольных сумм слишком большой."));return;}
+        if (m_checksumData.size()>1024*1024) {fail(QCoreApplication::translate("UI","Файл контрольных сумм слишком большой."));return;}
         m_expectedHash=checksumFor(m_checksumData,m_tool==Tool::YtDlp?QByteArray("yt-dlp.exe"):QByteArray(ffArchiveName));
-        if (m_expectedHash.isEmpty()) {fail(QStringLiteral("Контрольная сумма для нужного файла не найдена."));return;}
-        m_progress=0;setStatus(QStringLiteral("Загрузка %1…").arg(m_tool==Tool::YtDlp?"yt-dlp":"FFmpeg"));
+        if (m_expectedHash.isEmpty()) {fail(QCoreApplication::translate("UI","Контрольная сумма для нужного файла не найдена."));return;}
+        m_progress=0;setStatus(QCoreApplication::translate("UI","Загрузка %1…").arg(m_tool==Tool::YtDlp?"yt-dlp":"FFmpeg"));
         request(QUrl(m_tool==Tool::YtDlp?ytBinaryUrl:ffArchiveUrl),Phase::Payload);
         return;
     }
     if (m_phase==Phase::Payload && m_file) {
         if (!tail.isEmpty()) {
-            if (m_file->write(tail)!=tail.size()) {fail(QStringLiteral("Ошибка записи файла."));return;}
+            if (m_file->write(tail)!=tail.size()) {fail(QCoreApplication::translate("UI","Ошибка записи файла."));return;}
             m_hash.addData(tail);
         }
         m_file->close();m_file.reset();
-        if (m_hash.result().toHex()!=m_expectedHash) {fail(QStringLiteral("SHA-256 не совпадает. Файл не установлен."));return;}
-        m_progress=100;setStatus(QStringLiteral("Проверка пройдена. Установка…"));
+        if (m_hash.result().toHex()!=m_expectedHash) {fail(QCoreApplication::translate("UI","SHA-256 не совпадает. Файл не установлен."));return;}
+        m_progress=100;setStatus(QCoreApplication::translate("UI","Проверка пройдена. Установка…"));
         installPayload();
     }
 }
@@ -183,13 +183,13 @@ void ToolInstaller::replyFinished() {
 void ToolInstaller::installPayload() {
     if (m_tool==Tool::YtDlp) {
         QFile f(m_archivePath);
-        if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ") {fail(QStringLiteral("Загруженный yt-dlp.exe не является Windows-программой."));return;}
+        if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ") {fail(QCoreApplication::translate("UI","Загруженный yt-dlp.exe не является Windows-программой."));return;}
         f.close();
         complete(m_temp->path()+"/yt-dlp.exe");
         return;
     }
     const QString tar=QStandardPaths::findExecutable("tar.exe");
-    if (tar.isEmpty()) {fail(QStringLiteral("tar.exe не найден в Windows."));return;}
+    if (tar.isEmpty()) {fail(QCoreApplication::translate("UI","tar.exe не найден в Windows."));return;}
     m_phase=Phase::Listing;m_listing.clear();
     m_process.setProgram(tar);m_process.setArguments({"-tf",m_archivePath});m_process.start();
 }
@@ -197,19 +197,19 @@ void ToolInstaller::installPayload() {
 void ToolInstaller::processFinished(int exitCode,QProcess::ExitStatus exitStatus) {
     if (m_tool==Tool::None) return;
     if (exitStatus!=QProcess::NormalExit || exitCode!=0) {
-        fail(QStringLiteral("Ошибка распаковки FFmpeg: ")+QString::fromUtf8(m_process.readAllStandardError()).left(300));return;
+        fail(QCoreApplication::translate("UI","Ошибка распаковки FFmpeg: ")+QString::fromUtf8(m_process.readAllStandardError()).left(300));return;
     }
     if (m_phase==Phase::Listing) {
         m_listing+=m_process.readAllStandardOutput();
         const auto entries=archiveEntries(m_listing);
         m_ffmpegEntry=archiveEntry(entries,"ffmpeg.exe");
         m_ffprobeEntry=archiveEntry(entries,"ffprobe.exe");
-        if (m_ffmpegEntry.isEmpty() || m_ffprobeEntry.isEmpty()) {fail(QStringLiteral("В архиве нет ожидаемых ffmpeg.exe и ffprobe.exe."));return;}
+        if (m_ffmpegEntry.isEmpty() || m_ffprobeEntry.isEmpty()) {fail(QCoreApplication::translate("UI","В архиве нет ожидаемых ffmpeg.exe и ffprobe.exe."));return;}
         m_runtimeEntries=archiveRuntimeEntries(entries,m_ffmpegEntry);
         if (!m_runtimeEntries.contains(m_ffprobeEntry) || m_runtimeEntries.size()<3) {
-            fail(QStringLiteral("В архиве нет необходимых библиотек FFmpeg."));return;
+            fail(QCoreApplication::translate("UI","В архиве нет необходимых библиотек FFmpeg."));return;
         }
-        if (!QDir().mkpath(m_temp->path()+"/bin")) {fail(QStringLiteral("Не удалось создать папку FFmpeg."));return;}
+        if (!QDir().mkpath(m_temp->path()+"/bin")) {fail(QCoreApplication::translate("UI","Не удалось создать папку FFmpeg."));return;}
         m_phase=Phase::Extracting;
         QStringList args={"-xf",m_archivePath,"-C",m_temp->path()+"/bin","--strip-components=2"};
         args+=m_runtimeEntries;
@@ -222,7 +222,7 @@ void ToolInstaller::processFinished(int exitCode,QProcess::ExitStatus exitStatus
         const QString ffprobe=m_temp->path()+"/bin/ffprobe.exe";
         QFile f(ffmpeg),p(ffprobe);
         if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ" || !p.open(QIODevice::ReadOnly) || p.read(2)!="MZ") {
-            fail(QStringLiteral("В архиве найдены некорректные исполняемые файлы."));return;
+            fail(QCoreApplication::translate("UI","В архиве найдены некорректные исполняемые файлы."));return;
         }
         f.close();p.close();
         QFile::remove(m_archivePath);
@@ -244,12 +244,12 @@ void ToolInstaller::complete(const QString &path) {
         m_temp.reset();
         if (!QDir().rename(source,dir)) {
             QDir(source).removeRecursively();
-            fail(QStringLiteral("Не удалось переместить проверенные файлы в папку инструментов."));return;
+            fail(QCoreApplication::translate("UI","Не удалось переместить проверенные файлы в папку инструментов."));return;
         }
     }
     const QString toolName=m_tool==Tool::YtDlp?"yt-dlp":"ffmpeg";
     m_tool=Tool::None;m_phase=Phase::Idle;m_progress=100;
-    setStatus(QStringLiteral("%1 установлен и готов к работе.").arg(toolName));
+    setStatus(QCoreApplication::translate("UI","%1 установлен и готов к работе.").arg(toolName));
     auto &item=toolName=="yt-dlp" ? m_yt : m_ff;
     ++item.generation;
     item.path=dir+relative;
@@ -269,7 +269,7 @@ void ToolInstaller::fail(const QString &message) {
     m_temp.reset();m_tool=Tool::None;m_phase=Phase::Idle;m_progress=0;
     setStatus(message);
 }
-void ToolInstaller::cancel() {if (busy()) fail(QStringLiteral("Загрузка отменена."));}
+void ToolInstaller::cancel() {if (busy()) fail(QCoreApplication::translate("UI","Загрузка отменена."));}
 
 void ToolInstaller::publish(Update &item,const QString &state) {
     if (item.state==state) return;

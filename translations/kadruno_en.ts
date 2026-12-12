@@ -1,0 +1,783 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en" sourcelanguage="ru">
+<context>
+    <name>UI</name>
+    <message>
+        <source> и </source>
+        <translation> and </translation>
+    </message>
+    <message>
+        <source>Скачать</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Проверка…</source>
+        <translation>Checking…</translation>
+    </message>
+    <message>
+        <source>Обновлено</source>
+        <translation>Up to date</translation>
+    </message>
+    <message>
+        <source>Обновить</source>
+        <translation>Update</translation>
+    </message>
+    <message>
+        <source>После анализа ссылки</source>
+        <translation>After analysis</translation>
+    </message>
+    <message>
+        <source>Не указана</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source> кан.</source>
+        <translation> channels</translation>
+    </message>
+    <message>
+        <source>Дорожки не найдены</source>
+        <translation>No audio tracks</translation>
+    </message>
+    <message>
+        <source>Не указан</source>
+        <translation>Unknown</translation>
+    </message>
+    <message>
+        <source> Мбит/с</source>
+        <translation> Mbps</translation>
+    </message>
+    <message>
+        <source> Кбит/с</source>
+        <translation> kbps</translation>
+    </message>
+    <message>
+        <source>Авто · </source>
+        <translation>Auto · </translation>
+    </message>
+    <message>
+        <source>Встроенная дорожка</source>
+        <translation>Embedded audio</translation>
+    </message>
+    <message>
+        <source>Размер неизвестен</source>
+        <translation>Size unknown</translation>
+    </message>
+    <message>
+        <source> ГБ</source>
+        <translation> GB</translation>
+    </message>
+    <message>
+        <source> МБ</source>
+        <translation> MB</translation>
+    </message>
+    <message>
+        <source> КБ</source>
+        <translation> KB</translation>
+    </message>
+    <message>
+        <source>Загрузка</source>
+        <translation>Downloading</translation>
+    </message>
+    <message>
+        <source>В очереди</source>
+        <translation>Queued</translation>
+    </message>
+    <message>
+        <source>Приостановлено</source>
+        <translation>Paused</translation>
+    </message>
+    <message>
+        <source>Отменено</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>Ошибка</source>
+        <translation>Failed</translation>
+    </message>
+    <message>
+        <source>Готово</source>
+        <translation>Completed</translation>
+    </message>
+    <message>
+        <source>Включить светлую тему</source>
+        <translation>Switch to light theme</translation>
+    </message>
+    <message>
+        <source>Включить тёмную тему</source>
+        <translation>Switch to dark theme</translation>
+    </message>
+    <message>
+        <source>Настройки</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>Активных задач: </source>
+        <translation>Active tasks: </translation>
+    </message>
+    <message>
+        <source>Загрузки на паузе</source>
+        <translation>Downloads paused</translation>
+    </message>
+    <message>
+        <source>Идёт загрузка</source>
+        <translation>Downloading</translation>
+    </message>
+    <message>
+        <source>Готово к загрузке</source>
+        <translation>Ready to download</translation>
+    </message>
+    <message>
+        <source>Анализ ссылки…</source>
+        <translation>Analyzing link…</translation>
+    </message>
+    <message>
+        <source>Сканирование канала…</source>
+        <translation>Scanning channel…</translation>
+    </message>
+    <message>
+        <source>Ссылка</source>
+        <translation>Video URL</translation>
+    </message>
+    <message>
+        <source>Выкачать канал</source>
+        <translation>Download channel</translation>
+    </message>
+    <message>
+        <source>Анализ…</source>
+        <translation>Analyzing…</translation>
+    </message>
+    <message>
+        <source>Анализировать</source>
+        <translation>Analyze</translation>
+    </message>
+    <message>
+        <source>Вставить из буфера</source>
+        <translation>Paste from clipboard</translation>
+    </message>
+    <message>
+        <source>Качество</source>
+        <translation>Quality</translation>
+    </message>
+    <message>
+        <source>Формат</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Битрейт видео</source>
+        <translation>Video bitrate</translation>
+    </message>
+    <message>
+        <source>Аудиодорожка</source>
+        <translation>Audio track</translation>
+    </message>
+    <message>
+        <source>Предпочитать русский оригинал</source>
+        <translation>Prefer original Russian audio</translation>
+    </message>
+    <message>
+        <source>Битрейт аудио</source>
+        <translation>Audio bitrate</translation>
+    </message>
+    <message>
+        <source>Оригинальная русская дорожка не найдена. Снимите предпочтение и выберите доступную дорожку.</source>
+        <translation>No original Russian track was found. Uncheck the preference to choose another track.</translation>
+    </message>
+    <message>
+        <source>Папка сохранения</source>
+        <translation>Save to</translation>
+    </message>
+    <message>
+        <source>Выбрать папку</source>
+        <translation>Choose folder</translation>
+    </message>
+    <message>
+        <source>Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.</source>
+        <translation>The output container depends on the selected video and audio streams.</translation>
+    </message>
+    <message>
+        <source>Очередь загрузок</source>
+        <translation>Download queue</translation>
+    </message>
+    <message>
+        <source>Импорт TXT</source>
+        <translation>Import TXT</translation>
+    </message>
+    <message>
+        <source>Остановить все</source>
+        <translation>Pause all</translation>
+    </message>
+    <message>
+        <source>Продолжить все</source>
+        <translation>Resume all</translation>
+    </message>
+    <message>
+        <source>Удалить историю</source>
+        <translation>Clear history</translation>
+    </message>
+    <message>
+        <source>Очередь пока пуста</source>
+        <translation>Your queue is empty</translation>
+    </message>
+    <message>
+        <source>После анализа выберите параметры и нажмите «Скачать»</source>
+        <translation>Analyze a link, choose a format and click Download</translation>
+    </message>
+    <message>
+        <source>Видео</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Авто</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Показаны </source>
+        <translation>Showing </translation>
+    </message>
+    <message>
+        <source> из </source>
+        <translation> of </translation>
+    </message>
+    <message>
+        <source>Ранее</source>
+        <translation>Previous</translation>
+    </message>
+    <message>
+        <source>К текущей</source>
+        <translation>Current task</translation>
+    </message>
+    <message>
+        <source>Далее</source>
+        <translation>Next</translation>
+    </message>
+    <message>
+        <source>Остановить</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>Продолжить</source>
+        <translation>Resume</translation>
+    </message>
+    <message>
+        <source>Удалить</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Удалить задачу?</source>
+        <translation>Remove task?</translation>
+    </message>
+    <message>
+        <source>Загрузка остановится, запись исчезнет из очереди. Скачанные файлы останутся на диске.</source>
+        <translation>The download will stop and the task will leave the queue. Files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>Отмена</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Удалить историю загрузок?</source>
+        <translation>Clear download history?</translation>
+    </message>
+    <message>
+        <source>Завершённые, отменённые и неудачные загрузки будут удалены из истории (</source>
+        <translation>Completed, failed and cancelled entries will be cleared (</translation>
+    </message>
+    <message>
+        <source>История пуста. Можно удалить приостановленные загрузки из очереди.</source>
+        <translation>History is empty. You can remove paused downloads from the queue.</translation>
+    </message>
+    <message>
+        <source>Удалить и приостановленные загрузки (</source>
+        <translation>Also remove paused downloads (</translation>
+    </message>
+    <message>
+        <source>Удалить с диска</source>
+        <translation>Delete from disk</translation>
+    </message>
+    <message>
+        <source>Файлы на диске сохранятся.</source>
+        <translation>Files will stay on disk.</translation>
+    </message>
+    <message>
+        <source>В корзину будут перемещены только файлы из списка (</source>
+        <translation>Only the files listed below will move to the Recycle Bin (</translation>
+    </message>
+    <message>
+        <source>Нет подтверждённых файлов. Удалятся только записи. У старых загрузок пути не сохранялись.</source>
+        <translation>No verified files. Only entries will be removed. Older downloads have no saved paths.</translation>
+    </message>
+    <message>
+        <source>Удалить (</source>
+        <translation>Remove (</translation>
+    </message>
+    <message>
+        <source>Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала.</source>
+        <translation>Videos will be queued and saved in a folder named after the channel.</translation>
+    </message>
+    <message>
+        <source>Примерное качество</source>
+        <translation>Target quality</translation>
+    </message>
+    <message>
+        <source>Максимально доступное</source>
+        <translation>Best available</translation>
+    </message>
+    <message>
+        <source>Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции.</source>
+        <translation>The closest available resolution will be used. YouTube channels include videos, Shorts and archived live streams.</translation>
+    </message>
+    <message>
+        <source>Закрыть</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Получаем список…</source>
+        <translation>Fetching videos…</translation>
+    </message>
+    <message>
+        <source>Начать загрузку</source>
+        <translation>Start download</translation>
+    </message>
+    <message>
+        <source>Открыть Kadruno </source>
+        <translation>Open Kadruno </translation>
+    </message>
+    <message>
+        <source> на GitHub</source>
+        <translation> on GitHub</translation>
+    </message>
+    <message>
+        <source>Обновить </source>
+        <translation>Update </translation>
+    </message>
+    <message>
+        <source>Обновление Kadruno </source>
+        <translation>Kadruno update </translation>
+    </message>
+    <message>
+        <source>Доступно обновление</source>
+        <translation>Update available</translation>
+    </message>
+    <message>
+        <source>Открыть выпуск на GitHub →</source>
+        <translation>View release on GitHub →</translation>
+    </message>
+    <message>
+        <source>  ·  Открыть настройки →</source>
+        <translation>  ·  Open settings →</translation>
+    </message>
+    <message>
+        <source>Скрыть уведомление</source>
+        <translation>Dismiss notification</translation>
+    </message>
+    <message>
+        <source>Настройки и обновления</source>
+        <translation>Settings &amp; updates</translation>
+    </message>
+    <message>
+        <source>Последняя версия</source>
+        <translation>Up to date</translation>
+    </message>
+    <message>
+        <source>Версию не удалось проверить</source>
+        <translation>Could not check version</translation>
+    </message>
+    <message>
+        <source> на GitHub ↗</source>
+        <translation> on GitHub ↗</translation>
+    </message>
+    <message>
+        <source>yt-dlp · установлен</source>
+        <translation>yt-dlp · installed</translation>
+    </message>
+    <message>
+        <source>yt-dlp · не найден</source>
+        <translation>yt-dlp · not found</translation>
+    </message>
+    <message>
+        <source>Автоматический поиск</source>
+        <translation>Detect automatically</translation>
+    </message>
+    <message>
+        <source>FFmpeg + ffprobe · уже доступны</source>
+        <translation>FFmpeg + ffprobe · installed</translation>
+    </message>
+    <message>
+        <source>FFmpeg + ffprobe · не найдены</source>
+        <translation>FFmpeg + ffprobe · not found</translation>
+    </message>
+    <message>
+        <source>Найти установленный FFmpeg · без скачивания</source>
+        <translation>Find local FFmpeg without downloading</translation>
+    </message>
+    <message>
+        <source>Не удалось проверить </source>
+        <translation>Could not check </translation>
+    </message>
+    <message>
+        <source>. Можно обновить вручную.</source>
+        <translation>. You can update manually.</translation>
+    </message>
+    <message>
+        <source>Проверить обновления</source>
+        <translation>Check for updates</translation>
+    </message>
+    <message>
+        <source>Ссылка не содержит список видео канала.</source>
+        <translation>This URL does not contain a channel playlist.</translation>
+    </message>
+    <message>
+        <source>В канале не найдено доступных видео.</source>
+        <translation>No available videos found on this channel.</translation>
+    </message>
+    <message>
+        <source>Язык не указан</source>
+        <translation>Unknown language</translation>
+    </message>
+    <message>
+        <source>Выбранный видеоформат недоступен.</source>
+        <translation>The selected video format is unavailable.</translation>
+    </message>
+    <message>
+        <source>Для этого видео выберите аудиодорожку.</source>
+        <translation>Select an audio track for this video.</translation>
+    </message>
+    <message>
+        <source>Выбранная аудиодорожка недоступна. Загрузка остановлена без замены дорожки.</source>
+        <translation>The selected audio track is unavailable. Download stopped without substituting another track.</translation>
+    </message>
+    <message>
+        <source>Не удалось создать таблицу задач. </source>
+        <translation>Could not create the tasks table. </translation>
+    </message>
+    <message>
+        <source>Не удалось открыть базу истории: </source>
+        <translation>Could not open history: </translation>
+    </message>
+    <message>
+        <source>Анализ занимает слишком много времени.</source>
+        <translation>Analysis timed out.</translation>
+    </message>
+    <message>
+        <source>Ответ слишком большой.</source>
+        <translation>Response too large.</translation>
+    </message>
+    <message>
+        <source>Не удалось получить данные видео: </source>
+        <translation>Could not load video details: </translation>
+    </message>
+    <message>
+        <source>Некорректный ответ yt-dlp: </source>
+        <translation>Invalid yt-dlp response: </translation>
+    </message>
+    <message>
+        <source>Доступных видеоформатов не найдено.</source>
+        <translation>No video formats available.</translation>
+    </message>
+    <message>
+        <source>Не удалось запустить yt-dlp: </source>
+        <translation>Could not start yt-dlp: </translation>
+    </message>
+    <message>
+        <source>Получение списка видео заняло больше 15 минут.</source>
+        <translation>Fetching the video list took over 15 minutes.</translation>
+    </message>
+    <message>
+        <source>Список видео слишком велик для обработки.</source>
+        <translation>The video list is too large to process.</translation>
+    </message>
+    <message>
+        <source>Получение списка отменено.</source>
+        <translation>Channel scan cancelled.</translation>
+    </message>
+    <message>
+        <source>Не удалось получить список видео: </source>
+        <translation>Could not retrieve the video list: </translation>
+    </message>
+    <message>
+        <source>yt-dlp вернул некорректный список видео.</source>
+        <translation>yt-dlp returned an invalid video list.</translation>
+    </message>
+    <message>
+        <source>Не удалось создать папку канала: </source>
+        <translation>Could not create the channel folder: </translation>
+    </message>
+    <message>
+        <source>Максимум</source>
+        <translation>Best available</translation>
+    </message>
+    <message>
+        <source>%1: добавлено %2 видео в %3%4</source>
+        <translation>%1: added %2 videos to %3%4</translation>
+    </message>
+    <message>
+        <source> · пропущено %1</source>
+        <translation> · skipped %1</translation>
+    </message>
+    <message>
+        <source>Нет ответа от yt-dlp в течение трёх минут.</source>
+        <translation>No response from yt-dlp for three minutes.</translation>
+    </message>
+    <message>
+        <source>Установленный FFmpeg и ffprobe не найдены.</source>
+        <translation>Could not find FFmpeg and ffprobe.</translation>
+    </message>
+    <message>
+        <source>Введите корректную ссылку http или https.</source>
+        <translation>Enter a valid HTTP or HTTPS URL.</translation>
+    </message>
+    <message>
+        <source>yt-dlp не найден. Укажите путь в настройках.</source>
+        <translation>yt-dlp not found. Set its path in settings.</translation>
+    </message>
+    <message>
+        <source>Введите ссылку на канал, а не на отдельное видео.</source>
+        <translation>Enter a channel URL instead of a video URL.</translation>
+    </message>
+    <message>
+        <source>Выберите качество из списка.</source>
+        <translation>Select a quality from the list.</translation>
+    </message>
+    <message>
+        <source>Папка сохранения недоступна для записи.</source>
+        <translation>The destination folder is not writable.</translation>
+    </message>
+    <message>
+        <source>Получаем список видео канала…</source>
+        <translation>Fetching channel videos…</translation>
+    </message>
+    <message>
+        <source>Папка недоступна для записи.</source>
+        <translation>The folder is not writable.</translation>
+    </message>
+    <message>
+        <source>Папка загрузок</source>
+        <translation>Download folder</translation>
+    </message>
+    <message>
+        <source>Импорт ссылок</source>
+        <translation>Import URLs</translation>
+    </message>
+    <message>
+        <source>Не удалось прочитать файл.</source>
+        <translation>Could not read the file.</translation>
+    </message>
+    <message>
+        <source>Добавлено ссылок: %1</source>
+        <translation>URLs added: %1</translation>
+    </message>
+    <message>
+        <source>Некорректная ссылка.</source>
+        <translation>Invalid URL.</translation>
+    </message>
+    <message>
+        <source>Не удалось определить адрес видео.</source>
+        <translation>Could not determine the video URL.</translation>
+    </message>
+    <message>
+        <source>Недостаточно свободного места для выбранного формата.</source>
+        <translation>Not enough free space for this format.</translation>
+    </message>
+    <message>
+        <source>Не удалось открыть транзакцию очереди. </source>
+        <translation>Could not start the queue transaction. </translation>
+    </message>
+    <message>
+        <source>Не удалось сохранить очередь. </source>
+        <translation>Could not save the queue. </translation>
+    </message>
+    <message>
+        <source>Не удалось сохранить задачу. </source>
+        <translation>Could not save the task. </translation>
+    </message>
+    <message>
+        <source>Не удалось прочитать очередь. </source>
+        <translation>Could not load the queue. </translation>
+    </message>
+    <message>
+        <source>Папка недоступна для записи: </source>
+        <translation>Cannot write to folder: </translation>
+    </message>
+    <message>
+        <source>FFmpeg нужен для объединения видео и аудио.</source>
+        <translation>FFmpeg is required to merge video and audio.</translation>
+    </message>
+    <message>
+        <source>Не удалось удалить задачу: </source>
+        <translation>Could not remove the task: </translation>
+    </message>
+    <message>
+        <source>Не удалось переместить в корзину файлов: %1. Их записи сохранены.</source>
+        <translation>Files that could not be moved to the Recycle Bin: %1. Their entries were kept.</translation>
+    </message>
+    <message>
+        <source>Не удалось открыть базу истории.</source>
+        <translation>Could not open history.</translation>
+    </message>
+    <message>
+        <source>Не удалось удалить историю загрузок: </source>
+        <translation>Could not clear download history: </translation>
+    </message>
+    <message>
+        <source>Сервер долго не передаёт данные. Повторите попытку позже.</source>
+        <translation>The server stopped responding. Try again later.</translation>
+    </message>
+    <message>
+        <source>Список файлов архива слишком большой.</source>
+        <translation>The archive contains too many entries.</translation>
+    </message>
+    <message>
+        <source>Не удалось запустить tar.exe для распаковки.</source>
+        <translation>Could not start tar.exe to extract the archive.</translation>
+    </message>
+    <message>
+        <source>Не удалось создать папку инструментов.</source>
+        <translation>Could not create the tools folder.</translation>
+    </message>
+    <message>
+        <source>Не удалось создать временную папку.</source>
+        <translation>Could not create a temporary folder.</translation>
+    </message>
+    <message>
+        <source>Получение контрольной суммы…</source>
+        <translation>Fetching checksum…</translation>
+    </message>
+    <message>
+        <source>Не удалось записать загружаемый файл.</source>
+        <translation>Could not save the download.</translation>
+    </message>
+    <message>
+        <source>Файл контрольных сумм слишком большой.</source>
+        <translation>The checksum file is too large.</translation>
+    </message>
+    <message>
+        <source>Ошибка записи загружаемого файла.</source>
+        <translation>Could not write the download.</translation>
+    </message>
+    <message>
+        <source>Загружаемый файл превышает допустимый размер.</source>
+        <translation>The download exceeds the size limit.</translation>
+    </message>
+    <message>
+        <source>Не удалось загрузить файл из доверенного источника: </source>
+        <translation>Could not download from a trusted source: </translation>
+    </message>
+    <message>
+        <source>Контрольная сумма для нужного файла не найдена.</source>
+        <translation>No checksum found for this file.</translation>
+    </message>
+    <message>
+        <source>Загрузка %1…</source>
+        <translation>Downloading %1…</translation>
+    </message>
+    <message>
+        <source>Ошибка записи файла.</source>
+        <translation>Could not write the file.</translation>
+    </message>
+    <message>
+        <source>SHA-256 не совпадает. Файл не установлен.</source>
+        <translation>SHA-256 mismatch. Installation cancelled.</translation>
+    </message>
+    <message>
+        <source>Проверка пройдена. Установка…</source>
+        <translation>Verified. Installing…</translation>
+    </message>
+    <message>
+        <source>Загруженный yt-dlp.exe не является Windows-программой.</source>
+        <translation>The downloaded yt-dlp.exe is not a Windows executable.</translation>
+    </message>
+    <message>
+        <source>tar.exe не найден в Windows.</source>
+        <translation>Windows tar.exe was not found.</translation>
+    </message>
+    <message>
+        <source>Ошибка распаковки FFmpeg: </source>
+        <translation>FFmpeg extraction failed: </translation>
+    </message>
+    <message>
+        <source>В архиве нет ожидаемых ffmpeg.exe и ffprobe.exe.</source>
+        <translation>The archive does not contain the expected ffmpeg.exe and ffprobe.exe.</translation>
+    </message>
+    <message>
+        <source>В архиве нет необходимых библиотек FFmpeg.</source>
+        <translation>Required FFmpeg libraries are missing from the archive.</translation>
+    </message>
+    <message>
+        <source>Не удалось создать папку FFmpeg.</source>
+        <translation>Could not create the FFmpeg folder.</translation>
+    </message>
+    <message>
+        <source>В архиве найдены некорректные исполняемые файлы.</source>
+        <translation>The archive contains invalid executables.</translation>
+    </message>
+    <message>
+        <source>Не удалось переместить проверенные файлы в папку инструментов.</source>
+        <translation>Could not move verified files to the tools folder.</translation>
+    </message>
+    <message>
+        <source>%1 установлен и готов к работе.</source>
+        <translation>%1 installed and ready.</translation>
+    </message>
+    <message>
+        <source>Загрузка отменена.</source>
+        <translation>Download cancelled.</translation>
+    </message>
+    <message>
+        <source>Язык интерфейса</source>
+        <translation>Interface language</translation>
+    </message>
+    <message>
+        <source>Как в системе</source>
+        <translation>System default</translation>
+    </message>
+    <message>
+        <source>Оригинал</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>Дубляж</source>
+        <translation>Dubbed</translation>
+    </message>
+    <message>
+        <source>Автодубляж</source>
+        <translation>Auto-dubbed</translation>
+    </message>
+    <message>
+        <source>Аудиоописание</source>
+        <translation>Audio description</translation>
+    </message>
+    <message>
+        <source>Стерео</source>
+        <translation>Stereo</translation>
+    </message>
+    <message>
+        <source>Моно</source>
+        <translation>Mono</translation>
+    </message>
+    <message>
+        <source>Со звуком</source>
+        <translation>With audio</translation>
+    </message>
+    <message>
+        <source>Звук отдельно</source>
+        <translation>Separate audio</translation>
+    </message>
+    <message>
+        <source>Неизвестный формат</source>
+        <translation>Unknown format</translation>
+    </message>
+    <message>
+        <source>Вариант %1</source>
+        <translation>Option %1</translation>
+    </message>
+    <message>
+        <source>%1 кадров/с</source>
+        <translation>%1 fps</translation>
+    </message>
+    <message>
+        <source>Частота</source>
+        <translation>Frame rate</translation>
+    </message>
+</context>
+</TS>

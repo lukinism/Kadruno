@@ -71,7 +71,7 @@ ApplicationWindow {
     palette.highlightedText: "#ffffff"
 
     readonly property string updateNames: [installer.ytState === "update" ? "yt-dlp" : "",
-                                            installer.ffState === "update" ? "FFmpeg" : ""].filter(name => name.length).join(" и ")
+                                            installer.ffState === "update" ? "FFmpeg" : ""].filter(name => name.length).join(qsTranslate("UI"," и "))
     property string dismissedApp: ""
     readonly property bool appAvailable: installer.appState === "update"
     readonly property bool showAppUpdate: appAvailable && dismissedApp !== installer.appRelease
@@ -88,21 +88,46 @@ ApplicationWindow {
         if (installer.ffState === "update") dismissedFf=installer.ffRelease
     }
     function toolButtonText(state, installed) {
-        if (!installed) return "Скачать"
-        if (state === "checking") return "Проверка…"
-        return state === "current" ? "Обновлено" : "Обновить"
+        if (!installed) return qsTranslate("UI","Скачать")
+        if (state === "checking") return qsTranslate("UI","Проверка…")
+        return state === "current" ? qsTranslate("UI","Обновлено") : qsTranslate("UI","Обновить")
     }
 
+    function changeLanguage(choice) {
+        const controls=[qualityChoice,fpsChoice,formatChoice,videoRate,audioChoice,audioRate,channelQuality]
+        const selected=controls.map(c => c.currentIndex)
+        switchingLanguage=true
+        backend.language=choice
+        controls.forEach((c,i) => { if (selected[i]>=0 && selected[i]<c.count) c.currentIndex=selected[i] })
+        switchingLanguage=false
+    }
+    property bool switchingLanguage: false
+    function qualityName(height) {
+        const names={720:"HD",1080:"Full HD",1440:"QHD",2160:"4K",4320:"8K"}
+        if (!height) return qsTranslate("UI","Не указана")
+        return height+"p"+(names[height] ? " · "+names[height] : "")
+    }
+    function containerName(ext) {
+        return ext.toLowerCase()==="webm" ? "WebM" : ext.toUpperCase()
+    }
+    function trackName(f) {
+        const language=backend.uiLanguage==="ru" ? f.languageRu : f.languageEn
+        const role=({original:qsTranslate("UI","Оригинал"),dub:qsTranslate("UI","Дубляж"),
+                     auto:qsTranslate("UI","Автодубляж"),description:qsTranslate("UI","Аудиоописание")})[f.role]
+        const channels=({1:qsTranslate("UI","Моно"),2:qsTranslate("UI","Стерео"),6:"5.1",8:"7.1"})[f.channels]
+        return [language || qsTranslate("UI","Язык не указан"),role,f.trackName,
+                channels || (f.channels ? f.channels+qsTranslate("UI"," кан.") : "")].filter(Boolean).join(" · ")
+    }
     function qualityOptions() {
         const result=[]
         const seen={}
         for (const f of backend.videoFormats) {
-            if (f.height > 0 && !seen[f.height]) {
+            if (!seen[f.height]) {
                 seen[f.height]=true
-                result.push({label: f.height + "p", value: f.height})
+                result.push({label: qualityName(f.height), value: f.height})
             }
         }
-        return result.length ? result : [{label:"После анализа ссылки",value:-1}]
+        return result.length ? result : [{label:qsTranslate("UI","После анализа ссылки"),value:-1}]
     }
     function fpsOptions() {
         const result=[]
@@ -110,7 +135,7 @@ ApplicationWindow {
         for (const f of backend.videoFormats) {
             if (f.height === qualityChoice.currentValue && !seen[f.fps]) {
                 seen[f.fps]=true
-                result.push({label:f.fps > 0 ? String(f.fps) : "Не указана",value:f.fps})
+                result.push({label:f.fps > 0 ? qsTranslate("UI","%1 кадров/с").arg(f.fps) : qsTranslate("UI","Не указана"),value:f.fps})
             }
         }
         return result.length ? result : [{label:"—",value:-1}]
@@ -121,29 +146,39 @@ ApplicationWindow {
         const groups=[]
         for (const f of formats) {
             if (video && (f.height !== qualityChoice.currentValue || f.fps !== fpsChoice.currentValue)) continue
-            const label=video ? [f.ext.toUpperCase(),f.codec,f.hasAudio ? f.audioCodec : "",f.language].filter(Boolean).join(" · ")
-                              : f.track + (f.channels ? " · " + f.channels + " кан." : "")
-            let group=groups.find(g => g.label === label)
+            const key=JSON.stringify([f.ext,video ? f.codec : "",f.range,f.hasAudio,
+                                      f.audioCodec,f.language,f.role,f.trackName,f.channels])
+            const label=video ? [containerName(f.ext),f.codec || qsTranslate("UI","Неизвестный формат"),f.range==="SDR" ? "" : f.range,
+                                 f.hasAudio ? (f.audioCodec || qsTranslate("UI","Со звуком")) : qsTranslate("UI","Звук отдельно"),
+                                 f.hasAudio ? (backend.uiLanguage==="ru" ? f.languageRu : f.languageEn) : ""]
+                                .filter(Boolean).join(" · ") : trackName(f)
+            let group=groups.find(g => g.key === key)
             if (!group) {
-                group={label:label,value:f.id,streams:[],originalRussian:f.originalRussian}
+                group={key:key,label:label,value:f.id,streams:[],originalRussian:f.originalRussian}
                 groups.push(group)
             }
             group.streams.push(f)
         }
-        return groups.length ? groups : [{label:video ? "—" : "Дорожки не найдены",value:"",streams:[]}]
+        return groups.length ? groups : [{label:video ? "—" : qsTranslate("UI","Дорожки не найдены"),value:"",streams:[]}]
     }
     function rateLabel(kbps) {
-        if (!(kbps>0)) return "Не указан"
-        if (kbps>=1000) return Number((kbps/1000).toFixed(3)).toString().replace(".",",")+" Мбит/с"
-        return Number(kbps.toFixed(1)).toString().replace(".",",")+" Кбит/с"
+        if (!(kbps>0)) return qsTranslate("UI","Не указан")
+        if (kbps>=1000) return Number((kbps/1000).toFixed(3)).toString().replace(".",backend.uiLanguage==="ru" ? "," : ".")+qsTranslate("UI"," Мбит/с")
+        return Number(kbps.toFixed(1)).toString().replace(".",backend.uiLanguage==="ru" ? "," : ".")+qsTranslate("UI"," Кбит/с")
     }
     function rateOptions(group, audio) {
         const streams=group?.streams || []
         if (!streams.length) return [{label:"—",value:""}]
         const best=streams[0]
-        const result=[{label:"Авто · "+rateLabel(best.bitrate)+(audio ? " · "+best.codec : ""),value:"",stream:best}]
-        for (const f of streams)
-            result.push({label:rateLabel(f.bitrate)+(audio ? " · "+f.codec : "")+" · "+f.id,value:f.id,stream:f})
+        const automatic=best.bitrate>0 ? qsTranslate("UI","Авто · ")+rateLabel(best.bitrate) : qsTranslate("UI","Авто")
+        const result=[{label:automatic+(audio && best.codec ? " · "+best.codec : ""),value:"",stream:best}]
+        if (streams.length===1) return result
+        const labels=streams.map(f => [rateLabel(f.bitrate),audio ? f.codec : ""].filter(Boolean).join(" · "))
+        streams.forEach((f,i) => {
+            const duplicate=labels.indexOf(labels[i])!==labels.lastIndexOf(labels[i])
+            const label=labels[i]+(duplicate ? " · "+qsTranslate("UI","Вариант %1").arg(i+1) : "")
+            result.push({label:label,value:f.id,stream:f})
+        })
         return result
     }
     function currentVideo() {
@@ -151,8 +186,11 @@ ApplicationWindow {
     }
     readonly property bool integratedAudio: !!currentVideo()?.hasAudio
     function audioOptions() {
-        if (!backend.videoFormats.length) return [{label:"После анализа ссылки",value:""}]
-        if (integratedAudio) return [{label:"Встроенная дорожка",value:""}]
+        if (!backend.videoFormats.length) return [{label:qsTranslate("UI","После анализа ссылки"),value:""}]
+        if (integratedAudio) {
+            const f=currentVideo()
+            return [{label:[qsTranslate("UI","Встроенная дорожка"),f.language ? trackName(f) : "",f.audioCodec].filter(Boolean).join(" · "),value:""}]
+        }
         return streamGroups(backend.audioFormats,false)
     }
     function currentAudio() {
@@ -161,11 +199,11 @@ ApplicationWindow {
     function estimatedSize() {
         const v=currentVideo()
         const a=currentAudio()
-        if (!v || !v.bytes || (!v.hasAudio && !a?.bytes)) return "Размер неизвестен"
+        if (!v || !v.bytes || (!v.hasAudio && !a?.bytes)) return qsTranslate("UI","Размер неизвестен")
         const size=v.bytes+(v.hasAudio ? 0 : a.bytes)
         const unit=size>=1e9 ? 1e9 : size>=1e6 ? 1e6 : 1e3
-        return "≈ "+(size/unit).toLocaleString(Qt.locale("ru_RU"),"f",unit===1e9 ? 2 : 1)
-               +(unit===1e9 ? " ГБ" : unit===1e6 ? " МБ" : " КБ")
+        return "≈ "+(size/unit).toLocaleString(Qt.locale(backend.uiLanguage),"f",unit===1e9 ? 2 : 1)
+               +(unit===1e9 ? qsTranslate("UI"," ГБ") : unit===1e6 ? qsTranslate("UI"," МБ") : qsTranslate("UI"," КБ"))
     }
     function pickRussian() {
         russianMissing=false
@@ -177,6 +215,18 @@ ApplicationWindow {
             }
         }
         russianMissing=true
+    }
+    function stateLabel(state) {
+        switch (state) {
+        case "Готово": return qsTranslate("UI","Готово")
+        case "Загрузка": return qsTranslate("UI","Загрузка")
+        case "В очереди": return qsTranslate("UI","В очереди")
+        case "Приостановлено": return qsTranslate("UI","Приостановлено")
+        case "Ошибка": return qsTranslate("UI","Ошибка")
+        case "Отменено": return qsTranslate("UI","Отменено")
+        case "Максимум": return qsTranslate("UI","Максимум")
+        default: return state
+        }
     }
     function activeCount() {
         let count=0
@@ -381,7 +431,7 @@ ApplicationWindow {
             font.pixelSize: 14
             palette.text: window.ink
             background: Rectangle { radius: 7; color: optionDelegate.hovered ? window.hover : "transparent" }
-            onClicked: { combo.currentIndex=index; combo.popup.close() }
+            onClicked: { combo.currentIndex=index; combo.popup.close(); combo.activated(index) }
         }
         popup: Popup {
             y: combo.height + 5
@@ -410,14 +460,55 @@ ApplicationWindow {
         }
     }
 
+    function toggleMaximized() {
+        if (visibility === Window.Maximized) showNormal()
+        else showMaximized()
+    }
+
+    // Cover the native window edges, including the custom header and footer.
+    Item {
+        id: resizeFrame
+        parent: window.contentItem.parent
+        anchors.fill: parent
+        z: 10
+        visible: window.visibility === Window.Windowed
+        readonly property int edge: 6
+        readonly property int corner: 14
+        Repeater {
+            model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
+                    Qt.TopEdge | Qt.LeftEdge, Qt.TopEdge | Qt.RightEdge,
+                    Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge]
+            delegate: MouseArea {
+                required property int modelData
+                objectName: "resizeEdge" + modelData
+                readonly property bool horizontal: !!(modelData & (Qt.LeftEdge | Qt.RightEdge))
+                readonly property bool vertical: !!(modelData & (Qt.TopEdge | Qt.BottomEdge))
+                readonly property bool atRight: !!(modelData & Qt.RightEdge)
+                readonly property bool atBottom: !!(modelData & Qt.BottomEdge)
+                width: !horizontal ? parent.width - 2*resizeFrame.corner
+                                   : vertical ? resizeFrame.corner : resizeFrame.edge
+                height: !vertical ? parent.height - 2*resizeFrame.corner
+                                  : horizontal ? resizeFrame.corner : resizeFrame.edge
+                x: atRight ? parent.width-width : horizontal ? 0 : resizeFrame.corner
+                y: atBottom ? parent.height-height : vertical ? 0 : resizeFrame.corner
+                cursorShape: !horizontal ? Qt.SizeVerCursor : !vertical ? Qt.SizeHorCursor
+                             : atRight === atBottom ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+                onPressed: mouse => { mouse.accepted = window.startSystemResize(modelData) }
+            }
+        }
+    }
+
     header: Rectangle {
         implicitHeight: 66
         color: window.chrome
         border.color: window.line
-        MouseArea {
+        Item {
             anchors.fill: parent
-            onPressed: window.startSystemMove()
-            onDoubleClicked: window.visibility === Window.Maximized ? window.showNormal() : window.showMaximized()
+            DragHandler {
+                target: null
+                onActiveChanged: if (active) window.startSystemMove()
+            }
+            TapHandler { onDoubleTapped: window.toggleMaximized() }
         }
         RowLayout {
             anchors.fill: parent
@@ -438,7 +529,7 @@ ApplicationWindow {
             Button {
                 id: themeSwitch
                 Layout.preferredWidth: 76; Layout.preferredHeight: 36
-                Accessible.name: window.dark ? "Включить светлую тему" : "Включить тёмную тему"
+                Accessible.name: window.dark ? qsTranslate("UI","Включить светлую тему") : qsTranslate("UI","Включить тёмную тему")
                 ToolTip.visible: hovered
                 ToolTip.delay: 550
                 ToolTip.text: Accessible.name
@@ -469,7 +560,7 @@ ApplicationWindow {
                     width: 9; height: 9; radius: 5; color: window.accent
                     visible: window.appAvailable || window.updateNames.length > 0
                 }
-                ToolTip.visible: hovered; ToolTip.text: "Настройки"
+                ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Настройки")
             }
             Button {
                 id: minimizeButton
@@ -483,7 +574,7 @@ ApplicationWindow {
                 text: window.visibility === Window.Maximized ? "❐" : "□"; font.pixelSize: 19
                 Layout.preferredWidth: 36; Layout.preferredHeight: 34
                 background: Rectangle { color: maximizeButton.hovered ? window.hover : "transparent"; radius: 9 }
-                onClicked: window.visibility === Window.Maximized ? window.showNormal() : window.showMaximized()
+                onClicked: window.toggleMaximized()
             }
             Button {
                 id: closeButton
@@ -505,13 +596,13 @@ ApplicationWindow {
             anchors.rightMargin: 28
             spacing: 16
             UiIcon { name: "layers"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-            Label { text: "Активных задач: " + window.activeCount(); color: window.muted; font.pixelSize: 12 }
+            Label { text: qsTranslate("UI","Активных задач: ") + window.activeCount(); color: window.muted; font.pixelSize: 12 }
             Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: window.line }
             Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: backend.queuePaused ? window.warning : window.activeCount() > 0 ? window.warning : window.success }
-            Label { text: backend.queuePaused ? "Загрузки на паузе" : window.activeCount() > 0 ? "Идёт загрузка" : "Готово к загрузке"; color: window.muted; font.pixelSize: 12 }
+            Label { text: backend.queuePaused ? qsTranslate("UI","Загрузки на паузе") : window.activeCount() > 0 ? qsTranslate("UI","Идёт загрузка") : qsTranslate("UI","Готово к загрузке"); color: window.muted; font.pixelSize: 12 }
             Item { Layout.fillWidth: true }
-            Label { text: backend.analyzing ? "Анализ ссылки…" : ""; color: window.muted }
-            Label { visible: backend.channelScanning; text: "Сканирование канала…"; color: window.muted }
+            Label { text: backend.analyzing ? qsTranslate("UI","Анализ ссылки…") : ""; color: window.muted }
+            Label { visible: backend.channelScanning; text: qsTranslate("UI","Сканирование канала…"); color: window.muted }
         }
     }
 
@@ -530,10 +621,10 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 UiIcon { name: "link"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                Label { text: "Ссылка"; color: window.muted; font.pixelSize: 15; Layout.fillWidth: true }
+                Label { text: qsTranslate("UI","Ссылка"); color: window.muted; font.pixelSize: 15; Layout.fillWidth: true }
                 Button {
                     id: channelButton
-                    text: "Выкачать канал"
+                    text: qsTranslate("UI","Выкачать канал")
                     enabled: urlInput.text.length > 0
                     Layout.preferredWidth: 144; Layout.preferredHeight: 32
                     font.pixelSize: 12; font.bold: true
@@ -552,7 +643,7 @@ ApplicationWindow {
                 }
                 Button {
                     id: analyzeButton
-                    text: backend.analyzing ? "Анализ…" : "Анализировать"
+                    text: backend.analyzing ? qsTranslate("UI","Анализ…") : qsTranslate("UI","Анализировать")
                     enabled: urlInput.text.length > 0 && !backend.analyzing
                     Layout.preferredWidth: 128; Layout.preferredHeight: 32
                     font.pixelSize: 12; font.bold: true
@@ -598,7 +689,7 @@ ApplicationWindow {
                     contentItem: UiIcon { name: "copy"; tint: pasteButton.hovered ? window.accent : window.secondary }
                     background: Rectangle { color: pasteButton.hovered ? window.hover : window.inset; radius: 9 }
                     onClicked: { urlInput.text=backend.pasteUrl(); if (urlInput.text.length) backend.analyze(urlInput.text) }
-                    ToolTip.visible: hovered; ToolTip.text: "Вставить из буфера"
+                    ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Вставить из буфера")
                 }
             }
             Label {
@@ -637,20 +728,20 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; spacing: 18
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 145; spacing: 6
+                    Layout.fillWidth: true; Layout.preferredWidth: 178; spacing: 6
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "monitor"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                        Label { text: "Качество"; color: window.muted; font.pixelSize: 15 }
+                        Label { text: qsTranslate("UI","Качество"); color: window.muted; font.pixelSize: 15 }
                     }
                     StyledCombo { id: qualityChoice; Layout.fillWidth: true; model: window.qualityOptions(); enabled: backend.videoFormats.length > 0 }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 110; spacing: 6
+                    Layout.fillWidth: true; Layout.preferredWidth: 147; spacing: 6
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "film"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                        Label { text: "FPS"; color: window.muted; font.pixelSize: 15 }
+                        Label { text: qsTranslate("UI","Частота"); color: window.muted; font.pixelSize: 15 }
                     }
                     StyledCombo { id: fpsChoice; Layout.fillWidth: true; model: window.fpsOptions(); enabled: backend.videoFormats.length > 0 }
                 }
@@ -659,13 +750,13 @@ ApplicationWindow {
                     RowLayout {
                         spacing: 8
                         UiIcon { name: "videoFile"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                        Label { text: "Формат"; color: window.muted; font.pixelSize: 15 }
+                        Label { text: qsTranslate("UI","Формат"); color: window.muted; font.pixelSize: 15 }
                     }
                     StyledCombo { id: formatChoice; Layout.fillWidth: true; model: window.streamGroups(backend.videoFormats,true); onModelChanged: currentIndex=0; enabled: backend.videoFormats.length > 0 }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 245; spacing: 6
-                    Label { text: "Битрейт видео"; color: window.muted; font.pixelSize: 15 }
+                    Label { text: qsTranslate("UI","Битрейт видео"); color: window.muted; font.pixelSize: 15 }
                     StyledCombo {
                         id: videoRate
                         Layout.fillWidth: true
@@ -684,11 +775,11 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         UiIcon { name: "music"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                        Label { text: "Аудиодорожка"; color: window.muted; font.pixelSize: 15 }
+                        Label { text: qsTranslate("UI","Аудиодорожка"); color: window.muted; font.pixelSize: 15 }
                         Item { Layout.fillWidth: true }
                         StyledCheckBox {
                             id: preferRussian
-                            text: "Предпочитать русский оригинал"
+                            text: qsTranslate("UI","Предпочитать русский оригинал")
                             font.pixelSize: 12
                             enabled: !window.integratedAudio
                             onCheckedChanged: window.pickRussian()
@@ -699,13 +790,13 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         model: window.audioOptions()
                         enabled: !!window.currentVideo() && !window.integratedAudio && backend.audioFormats.length > 0
-                        onModelChanged: { currentIndex=0; Qt.callLater(window.pickRussian) }
+                        onModelChanged: { currentIndex=0; if (!window.switchingLanguage) Qt.callLater(window.pickRussian) }
                     }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 285; spacing: 6
                     Layout.alignment: Qt.AlignBottom
-                    Label { text: "Битрейт аудио"; color: window.muted; font.pixelSize: 15 }
+                    Label { text: qsTranslate("UI","Битрейт аудио"); color: window.muted; font.pixelSize: 15 }
                     StyledCombo {
                         id: audioRate
                         Layout.fillWidth: true
@@ -719,7 +810,7 @@ ApplicationWindow {
             }
             Label {
                 visible: window.russianMissing
-                text: "Оригинальная русская дорожка не найдена. Снимите предпочтение и выберите доступную дорожку."
+                text: qsTranslate("UI","Оригинальная русская дорожка не найдена. Снимите предпочтение и выберите доступную дорожку.")
                 color: window.warning; wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
             Item { Layout.preferredHeight: 1 }
@@ -727,7 +818,7 @@ ApplicationWindow {
             RowLayout {
                 spacing: 8
                 FolderIcon { Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
-                Label { text: "Папка сохранения"; color: window.muted; font.pixelSize: 15 }
+                Label { text: qsTranslate("UI","Папка сохранения"); color: window.muted; font.pixelSize: 15 }
                 Item { Layout.fillWidth: true }
                 Label {
                     id: estimatedSizeLabel
@@ -755,13 +846,13 @@ ApplicationWindow {
                         }
                         background: Rectangle { radius: 9; color: folderButton.hovered ? window.hover : window.inset }
                         onClicked: backend.chooseFolder()
-                        ToolTip.visible: hovered; ToolTip.text: "Выбрать папку"
+                        ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Выбрать папку")
                     }
                 }
                 Button {
                     id: downloadButton
                     Layout.preferredWidth: 190; Layout.preferredHeight: 48
-                    text: "Скачать"; font.pixelSize: 16; font.bold: true
+                    text: qsTranslate("UI","Скачать"); font.pixelSize: 16; font.bold: true
                     enabled: urlInput.text.trim() === backend.video.sourceUrl && !!window.currentVideo() && (!window.russianMissing || window.currentVideo().hasAudio) &&
                              (window.currentVideo().hasAudio || !!window.currentAudio())
                     palette.buttonText: "white"
@@ -787,7 +878,7 @@ ApplicationWindow {
             }
             Label {
                 visible: !!window.currentVideo()
-                text: "Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио."
+                text: qsTranslate("UI","Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.")
                 color: window.muted; font.pixelSize: 11
             }
             Item { Layout.preferredHeight: 3 }
@@ -802,12 +893,12 @@ ApplicationWindow {
                     RowLayout {
                         spacing: 9
                         UiIcon { name: "list"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; tint: window.ink }
-                        Label { text: "Очередь загрузок"; color: window.ink; font.pixelSize: 19; font.bold: true }
+                        Label { text: qsTranslate("UI","Очередь загрузок"); color: window.ink; font.pixelSize: 19; font.bold: true }
                     }
                     Item { Layout.fillWidth: true }
                     Button {
                         id: importButton
-                        text: "Импорт TXT"; font.pixelSize: 12
+                        text: qsTranslate("UI","Импорт TXT"); font.pixelSize: 12
                         Layout.preferredHeight: 34; horizontalPadding: 14
                         background: Rectangle { radius: 9; color: importButton.hovered ? window.hover : window.field; border.color: window.stroke }
                         onClicked: window.importMessage=backend.importUrls()
@@ -817,20 +908,20 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignRight
                     spacing: 8
                     QueueActionButton {
-                        text: "Остановить все"
+                        text: qsTranslate("UI","Остановить все")
                         iconName: "pause"
                         enabled: !backend.queuePaused && window.activeCount() > 0
                         onClicked: backend.stopAll()
                     }
                     QueueActionButton {
-                        text: "Продолжить все"
+                        text: qsTranslate("UI","Продолжить все")
                         iconName: "play"
                         enabled: backend.queuePaused || window.resumableCount() > 0
                         onClicked: backend.resumeAll()
                     }
                     QueueActionButton {
                         id: clearHistoryButton
-                        text: "Удалить историю"
+                        text: qsTranslate("UI","Удалить историю")
                         iconName: "trash"
                         danger: true
                         enabled: clearHistoryPopup.history > 0 || clearHistoryPopup.paused > 0
@@ -846,8 +937,8 @@ ApplicationWindow {
                 radius: 13; color: window.panel; border.color: window.line
                 Column {
                     anchors.centerIn: parent; spacing: 7
-                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Очередь пока пуста"; color: window.ink; font.pixelSize: 15 }
-                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: "После анализа выберите параметры и нажмите «Скачать»"; color: window.muted; font.pixelSize: 12 }
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTranslate("UI","Очередь пока пуста"); color: window.ink; font.pixelSize: 15 }
+                    Label { anchors.horizontalCenter: parent.horizontalCenter; text: qsTranslate("UI","После анализа выберите параметры и нажмите «Скачать»"); color: window.muted; font.pixelSize: 12 }
                 }
             }
             Repeater {
@@ -896,9 +987,9 @@ ApplicationWindow {
                                         color: window.ink; font.pixelSize: 15
                                     }
                                     Label {
-                                        text: (taskCard.modelData.task.quality || "Видео") + "   ·   " + (taskCard.modelData.task.ext || "Авто") +
-                                              (taskCard.modelData.task.fps ? "   ·   " + taskCard.modelData.task.fps + " FPS" : "") +
-                                              "   ·   " + taskCard.modelData.task.state
+                                        text: (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
+                                              (taskCard.modelData.task.fps ? "   ·   " + qsTranslate("UI","%1 кадров/с").arg(taskCard.modelData.task.fps) : "") +
+                                              "   ·   " + window.stateLabel(taskCard.modelData.task.state)
                                         color: window.muted; font.pixelSize: 12
                                     }
                                     Item { Layout.preferredHeight: 2 }
@@ -956,12 +1047,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Label {
                     Layout.fillWidth: true; color: window.muted; font.pixelSize: 12
-                    text: "Показаны " + (window.queueStartIndex()+1) + "–" +
-                          Math.min(backend.tasks.length,window.queueStartIndex()+100) + " из " + backend.tasks.length
+                    text: qsTranslate("UI","Показаны ") + (window.queueStartIndex()+1) + "–" +
+                          Math.min(backend.tasks.length,window.queueStartIndex()+100) + qsTranslate("UI"," из ") + backend.tasks.length
                 }
-                Button { text: "Ранее"; enabled: window.queueStartIndex()>0; onClicked: window.queuePageStart=Math.max(0,window.queueStartIndex()-100) }
-                Button { text: "К текущей"; visible: window.queuePageStart>=0; onClicked: window.queuePageStart=-1 }
-                Button { text: "Далее"; enabled: window.queueStartIndex()+100<backend.tasks.length; onClicked: window.queuePageStart=window.queueStartIndex()+100 }
+                Button { text: qsTranslate("UI","Ранее"); enabled: window.queueStartIndex()>0; onClicked: window.queuePageStart=Math.max(0,window.queueStartIndex()-100) }
+                Button { text: qsTranslate("UI","К текущей"); visible: window.queuePageStart>=0; onClicked: window.queuePageStart=-1 }
+                Button { text: qsTranslate("UI","Далее"); enabled: window.queueStartIndex()+100<backend.tasks.length; onClicked: window.queuePageStart=window.queueStartIndex()+100 }
             }
             Item { Layout.preferredHeight: 10 }
         }
@@ -983,12 +1074,13 @@ ApplicationWindow {
         MenuItem {
             id: taskToggleAction
             height: 38
-            text: window.contextTaskState === "Загрузка" || window.contextTaskState === "В очереди" ? "Остановить" : "Продолжить"
+            readonly property bool canPause: window.contextTaskState === "Загрузка" || window.contextTaskState === "В очереди"
+            text: canPause ? qsTranslate("UI","Остановить") : qsTranslate("UI","Продолжить")
             enabled: window.contextTaskState !== "Готово"
             contentItem: RowLayout {
                 spacing: 10
                 UiIcon {
-                    name: taskToggleAction.text === "Остановить" ? "pause" : "play"
+                    name: taskToggleAction.canPause ? "pause" : "play"
                     Layout.preferredWidth: 18; Layout.preferredHeight: 18
                     tint: taskToggleAction.enabled ? window.secondary : window.disabledInk
                 }
@@ -997,7 +1089,7 @@ ApplicationWindow {
             }
             background: Rectangle { radius: 6; color: taskToggleAction.highlighted ? window.hover : "transparent" }
             onTriggered: {
-                if (text === "Остановить") backend.pauseTask(window.contextTaskId)
+                if (canPause) backend.pauseTask(window.contextTaskId)
                 else backend.resumeTask(window.contextTaskId)
             }
         }
@@ -1008,7 +1100,7 @@ ApplicationWindow {
         MenuItem {
             id: taskDeleteAction
             height: 38
-            text: "Удалить"
+            text: qsTranslate("UI","Удалить")
             contentItem: RowLayout {
                 spacing: 10
                 UiIcon { name: "trash"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.dangerInk }
@@ -1036,7 +1128,7 @@ ApplicationWindow {
         background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
-            Label { text: "Удалить задачу?"; font.pixelSize: 18; font.bold: true; color: window.ink }
+            Label { text: qsTranslate("UI","Удалить задачу?"); font.pixelSize: 18; font.bold: true; color: window.ink }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: window.deleteTaskTitle
@@ -1045,18 +1137,18 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: "Загрузка остановится, запись исчезнет из очереди. Скачанные файлы останутся на диске."
+                text: qsTranslate("UI","Загрузка остановится, запись исчезнет из очереди. Скачанные файлы останутся на диске.")
                 color: window.muted; font.pixelSize: 12
             }
             Item { Layout.fillHeight: true }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 Item { Layout.fillWidth: true }
-                DialogButton { text: "Отмена"; onClicked: deleteTaskPopup.close() }
+                DialogButton { text: qsTranslate("UI","Отмена"); onClicked: deleteTaskPopup.close() }
                 Button {
                     id: confirmDeleteTask
                     palette.buttonText: "white"
-                    text: "Удалить"
+                    text: qsTranslate("UI","Удалить")
                     onClicked: {
                         backend.removeTask(window.deleteTaskId)
                         deleteTaskPopup.close()
@@ -1091,33 +1183,33 @@ ApplicationWindow {
         background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
-            Label { text: "Удалить историю загрузок?"; font.pixelSize: 18; font.bold: true; color: window.ink }
+            Label { text: qsTranslate("UI","Удалить историю загрузок?"); font.pixelSize: 18; font.bold: true; color: window.ink }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: clearHistoryPopup.history > 0
-                      ? "Завершённые, отменённые и неудачные загрузки будут удалены из истории (" + clearHistoryPopup.history + ")."
-                      : "История пуста. Можно удалить приостановленные загрузки из очереди."
+                      ? qsTranslate("UI","Завершённые, отменённые и неудачные загрузки будут удалены из истории (") + clearHistoryPopup.history + ")."
+                      : qsTranslate("UI","История пуста. Можно удалить приостановленные загрузки из очереди.")
                 color: window.muted; font.pixelSize: 13
             }
             StyledCheckBox {
                 id: includePaused
                 onToggled: clearHistoryPopup.refreshFiles()
                 enabled: clearHistoryPopup.paused > 0
-                text: "Удалить и приостановленные загрузки (" + clearHistoryPopup.paused + ")"
+                text: qsTranslate("UI","Удалить и приостановленные загрузки (") + clearHistoryPopup.paused + ")"
                 font.pixelSize: 14
             }
             StyledCheckBox {
                 id: deleteFromDisk
-                text: "Удалить с диска"
+                text: qsTranslate("UI","Удалить с диска")
                 font.pixelSize: 14
                 onToggled: clearHistoryPopup.refreshFiles()
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: !deleteFromDisk.checked ? "Файлы на диске сохранятся."
+                text: !deleteFromDisk.checked ? qsTranslate("UI","Файлы на диске сохранятся.")
                     : clearHistoryPopup.files.length
-                      ? "В корзину будут перемещены только файлы из списка (" + clearHistoryPopup.files.length + ")."
-                      : "Нет подтверждённых файлов. Удалятся только записи. У старых загрузок пути не сохранялись."
+                      ? qsTranslate("UI","В корзину будут перемещены только файлы из списка (") + clearHistoryPopup.files.length + ")."
+                      : qsTranslate("UI","Нет подтверждённых файлов. Удалятся только записи. У старых загрузок пути не сохранялись.")
                 color: deleteFromDisk.checked ? window.warning : window.muted
                 font.pixelSize: 13
             }
@@ -1143,11 +1235,11 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 Item { Layout.fillWidth: true }
-                DialogButton { text: "Отмена"; onClicked: clearHistoryPopup.close() }
+                DialogButton { text: qsTranslate("UI","Отмена"); onClicked: clearHistoryPopup.close() }
                 Button {
                     id: confirmClearHistory
                     palette.buttonText: "white"
-                    text: "Удалить (" + clearHistoryPopup.selected + ")"
+                    text: qsTranslate("UI","Удалить (") + clearHistoryPopup.selected + ")"
                     enabled: clearHistoryPopup.selected > 0
                     Layout.preferredHeight: 35; horizontalPadding: 16
                     onClicked: { backend.clearHistory(includePaused.checked, deleteFromDisk.checked ? clearHistoryPopup.files : []); clearHistoryPopup.close() }
@@ -1169,26 +1261,26 @@ ApplicationWindow {
         background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 20; spacing: 10
-            Label { text: "Выкачать канал"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            Label { text: qsTranslate("UI","Выкачать канал"); font.pixelSize: 19; font.bold: true; color: window.ink }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: "Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала."
+                text: qsTranslate("UI","Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала.")
                 color: window.muted; font.pixelSize: 13
             }
-            Label { text: "Примерное качество"; color: window.muted; font.pixelSize: 13 }
+            Label { text: qsTranslate("UI","Примерное качество"); color: window.muted; font.pixelSize: 13 }
             StyledCombo {
                 id: channelQuality
                 Layout.fillWidth: true
                 model: [
-                    {label:"360p",value:360},{label:"480p",value:480},{label:"720p",value:720},
-                    {label:"1080p · Full HD",value:1080},{label:"1440p",value:1440},
-                    {label:"2160p · 4K",value:2160},{label:"Максимально доступное",value:0}
+                    {label:"360p",value:360},{label:"480p",value:480},{label:"720p · HD",value:720},
+                    {label:"1080p · Full HD",value:1080},{label:"1440p · QHD",value:1440},
+                    {label:"2160p · 4K",value:2160},{label:qsTranslate("UI","Максимально доступное"),value:0}
                 ]
                 currentIndex: 3
             }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: "Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции."
+                text: qsTranslate("UI","Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции.")
                 color: window.muted; font.pixelSize: 11
             }
             Label {
@@ -1201,12 +1293,12 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 Item { Layout.fillWidth: true }
-                Button { visible: backend.channelScanning; text: "Отмена"; onClicked: backend.cancelChannel() }
-                DialogButton { text: "Закрыть"; onClicked: channelPopup.close() }
+                Button { visible: backend.channelScanning; text: qsTranslate("UI","Отмена"); onClicked: backend.cancelChannel() }
+                DialogButton { text: qsTranslate("UI","Закрыть"); onClicked: channelPopup.close() }
                 Button {
                     id: startChannelButton
                     palette.buttonText: "white"
-                    text: backend.channelScanning ? "Получаем список…" : "Начать загрузку"
+                    text: backend.channelScanning ? qsTranslate("UI","Получаем список…") : qsTranslate("UI","Начать загрузку")
                     enabled: !backend.channelScanning
                     onClicked: backend.scanChannel(urlInput.text,channelQuality.currentValue)
                     background: Rectangle {
@@ -1231,11 +1323,11 @@ ApplicationWindow {
             id: updateLink
             anchors.fill: parent; anchors.rightMargin: 42
             background: Item {}
-            Accessible.name: window.showAppUpdate ? "Открыть Kadruno " + installer.appRelease + " на GitHub" : "Обновить " + window.updateNames
+            Accessible.name: window.showAppUpdate ? qsTranslate("UI","Открыть Kadruno ") + installer.appRelease + qsTranslate("UI"," на GitHub") : qsTranslate("UI","Обновить ") + window.updateNames
             contentItem: Column {
                 leftPadding: 12; topPadding: 8; spacing: 5
-                Label { text: window.showAppUpdate ? "Обновление Kadruno " + installer.appRelease : "Доступно обновление"; color: window.ink; font.pixelSize: 15; font.bold: true }
-                Label { text: window.showAppUpdate ? "Открыть выпуск на GitHub →" : window.updateNames + "  ·  Открыть настройки →"; color: window.accentInk; font.pixelSize: 13 }
+                Label { text: window.showAppUpdate ? qsTranslate("UI","Обновление Kadruno ") + installer.appRelease : qsTranslate("UI","Доступно обновление"); color: window.ink; font.pixelSize: 15; font.bold: true }
+                Label { text: window.showAppUpdate ? qsTranslate("UI","Открыть выпуск на GitHub →") : window.updateNames + qsTranslate("UI","  ·  Открыть настройки →"); color: window.accentInk; font.pixelSize: 13 }
             }
             onClicked: {
                 if (window.showAppUpdate) window.openAppRelease()
@@ -1246,7 +1338,7 @@ ApplicationWindow {
             id: dismissUpdateButton
             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5
             text: "×"; font.pixelSize: 19; palette.buttonText: window.accentInk
-            Accessible.name: "Скрыть уведомление"
+            Accessible.name: qsTranslate("UI","Скрыть уведомление")
             onClicked: {
                 if (window.showAppUpdate) window.dismissedApp=installer.appRelease
                 else window.dismissUpdates()
@@ -1269,7 +1361,22 @@ ApplicationWindow {
         ColumnLayout {
             id: settingsBody
             anchors.fill: parent; anchors.margins: 18; spacing: 9
-            Label { text: "Настройки и обновления"; font.pixelSize: 19; font.bold: true; color: window.ink }
+            Label { text: qsTranslate("UI","Настройки и обновления"); font.pixelSize: 19; font.bold: true; color: window.ink }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: qsTranslate("UI","Язык интерфейса"); color: window.ink; Layout.fillWidth: true }
+                StyledCombo {
+                    id: languageChoice
+                    Layout.preferredWidth: 204
+                    model: [{label:qsTranslate("UI","Как в системе"),value:"auto"},
+                            {label:"Русский",value:"ru"},{label:"English",value:"en"}]
+                    Component.onCompleted: currentIndex=indexOfValue(backend.language)
+                    onActivated: index => {
+                        window.changeLanguage(model[index].value)
+                        currentIndex=indexOfValue(backend.language)
+                    }
+                }
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Label {
@@ -1281,25 +1388,25 @@ ApplicationWindow {
                 Label {
                     visible: !window.appAvailable
                     color: installer.appState === "current" ? window.success : window.muted
-                    text: installer.appState === "current" ? "Последняя версия"
-                          : installer.appState === "checking" ? "Проверка…"
-                          : "Версию не удалось проверить"
+                    text: installer.appState === "current" ? qsTranslate("UI","Последняя версия")
+                          : installer.appState === "checking" ? qsTranslate("UI","Проверка…")
+                          : qsTranslate("UI","Версию не удалось проверить")
                 }
                 DialogButton {
                     id: appReleaseButton
                     visible: window.appAvailable
-                    text: installer.appRelease + " на GitHub ↗"
+                    text: installer.appRelease + qsTranslate("UI"," на GitHub ↗")
                     onClicked: window.openAppRelease()
                 }
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
-            Label { text: backend.resolvedYtDlpPath ? "yt-dlp · установлен" : "yt-dlp · не найден"; color: window.muted }
+            Label { text: backend.resolvedYtDlpPath ? qsTranslate("UI","yt-dlp · установлен") : qsTranslate("UI","yt-dlp · не найден"); color: window.muted }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 TextField {
                     Layout.fillWidth: true; text: backend.ytDlpPath || backend.resolvedYtDlpPath
                     Layout.preferredHeight: 40
-                    placeholderText: "Автоматический поиск"
+                    placeholderText: qsTranslate("UI","Автоматический поиск")
                     placeholderTextColor: window.disabledInk
                     color: window.ink; font.pixelSize: 13
                     background: Rectangle { radius: 9; color: window.field; border.color: window.stroke }
@@ -1316,13 +1423,13 @@ ApplicationWindow {
                     onClicked: installer.installYtDlp()
                 }
             }
-            Label { text: backend.resolvedFFmpegPath ? "FFmpeg + ffprobe · уже доступны" : "FFmpeg + ffprobe · не найдены"; color: window.muted }
+            Label { text: backend.resolvedFFmpegPath ? qsTranslate("UI","FFmpeg + ffprobe · уже доступны") : qsTranslate("UI","FFmpeg + ffprobe · не найдены"); color: window.muted }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 TextField {
                     Layout.fillWidth: true; text: backend.ffmpegPath || backend.resolvedFFmpegPath
                     Layout.preferredHeight: 40
-                    placeholderText: "Автоматический поиск"
+                    placeholderText: qsTranslate("UI","Автоматический поиск")
                     placeholderTextColor: window.disabledInk
                     color: window.ink; font.pixelSize: 13
                     background: Rectangle { radius: 9; color: window.field; border.color: window.stroke }
@@ -1340,7 +1447,7 @@ ApplicationWindow {
                 }
             }
             DialogButton {
-                text: "Найти установленный FFmpeg · без скачивания"
+                text: qsTranslate("UI","Найти установленный FFmpeg · без скачивания")
                 enabled: !installer.busy
                 font.pixelSize: 12
                 onClicked: backend.useExistingFFmpeg()
@@ -1349,8 +1456,8 @@ ApplicationWindow {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 visible: installer.ytState === "unknown" || installer.ffState === "unknown"
                 color: window.warning; font.pixelSize: 12
-                text: "Не удалось проверить " + [installer.ytState === "unknown" ? "yt-dlp" : "",
-                      installer.ffState === "unknown" ? "FFmpeg" : ""].filter(name => name.length).join(" и ") + ". Можно обновить вручную."
+                text: qsTranslate("UI","Не удалось проверить ") + [installer.ytState === "unknown" ? "yt-dlp" : "",
+                      installer.ffState === "unknown" ? "FFmpeg" : ""].filter(name => name.length).join(qsTranslate("UI"," и ")) + qsTranslate("UI",". Можно обновить вручную.")
             }
             Label {
                 visible: installer.status.length > 0
@@ -1366,14 +1473,14 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 DialogButton {
-                    text: "Проверить обновления"
+                    text: qsTranslate("UI","Проверить обновления")
                     enabled: !installer.busy && installer.appState !== "checking" && installer.ytState !== "checking" && installer.ffState !== "checking"
                     onClicked: installer.checkUpdates()
                 }
                 Item { Layout.fillWidth: true }
-                DialogButton { visible: installer.busy; text: "Отмена"; onClicked: installer.cancel() }
+                DialogButton { visible: installer.busy; text: qsTranslate("UI","Отмена"); onClicked: installer.cancel() }
                 Button {
-                    text: "Готово"
+                    text: qsTranslate("UI","Закрыть")
                     Layout.preferredHeight: 35; horizontalPadding: 18
                     palette.buttonText: "white"
                     background: Rectangle { radius: 9; color: parent.hovered ? window.primaryHover : window.primary }

@@ -28,6 +28,7 @@ private slots:
     }
     void init() {
         QSettings settings;
+        settings.setValue("language","ru");
         settings.setValue("queuePaused",true);
         settings.setValue("downloadFolder",temp.path());
         settings.setValue("ytDlpPath",QCoreApplication::applicationFilePath());
@@ -107,6 +108,45 @@ private slots:
             auto fill=findFill();
             QCOMPARE(fill->width(),fill->parentItem()->width()*percent/100);
         }
+    }
+    void windowResize() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto window=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        for (auto size : {QSize(760,560),QSize(1280,840)}) {
+            window->resize(size);
+            QTRY_COMPARE(window->size(),size);
+            QCoreApplication::processEvents();
+            for (int x : {1,size.width()/2,size.width()-2}) {
+                for (int y : {1,size.height()/2,size.height()-2}) {
+                    Qt::Edges edges;
+                    if (x==1) edges|=Qt::LeftEdge;
+                    if (x==size.width()-2) edges|=Qt::RightEdge;
+                    if (y==1) edges|=Qt::TopEdge;
+                    if (y==size.height()-2) edges|=Qt::BottomEdge;
+                    if (!edges) continue;
+                    auto frame=qobject_cast<QQuickItem *>(qmlContext(window)->objectForName("resizeFrame"));
+                    QVERIFY(frame && frame->isVisible());
+                    auto point=frame->mapFromScene(QPointF(x,y));
+                    auto area=frame->childAt(point.x(),point.y());
+                    QVERIFY(area && area->isVisible());
+                    QCOMPARE(area->objectName(),"resizeEdge"+QString::number(int(edges)));
+                }
+            }
+        }
+        auto maximize=qmlContext(window)->objectForName("maximizeButton");
+        QVERIFY(maximize && QMetaObject::invokeMethod(maximize,"clicked"));
+        QTRY_COMPARE(window->visibility(),QWindow::Maximized);
+        QVERIFY(QMetaObject::invokeMethod(maximize,"clicked"));
+        QTRY_COMPARE(window->visibility(),QWindow::Windowed);
+        QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,QPoint(380,32));
+        QTRY_COMPARE(window->visibility(),QWindow::Maximized);
     }
     void themeSwitchAndPersistence() {
         QSettings().remove("darkTheme");
@@ -283,10 +323,22 @@ private slots:
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(),0);
     }
+    void languagePreference() {
+        QSettings().remove("language");
+        {
+            MediaBackend backend;
+            QCOMPARE(backend.language(),QString("auto"));
+            backend.setLanguage("en");
+        }
+        MediaBackend restored;
+        QCOMPARE(restored.uiLanguage(),QString("en"));
+        QCOMPARE(QCoreApplication::translate("UI","Скачать"),QString("Download"));
+    }
     void formatAndUrlSelection() {
         MediaBackend backend;
         ToolInstaller installer;
         QQmlApplicationEngine engine;
+        connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
         engine.rootContext()->setContextProperty("backend",&backend);
         engine.rootContext()->setContextProperty("installer",&installer);
         engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
@@ -344,6 +396,33 @@ private slots:
         videoRate->setProperty("currentIndex",2);
         audioRate->setProperty("currentIndex",2);
         QVERIFY(size->property("text").toString().contains("26,6"));
+        auto language=context->objectForName("languageChoice");
+        auto audio=context->objectForName("audioChoice");
+        QVERIFY(language && audio);
+        QVERIFY(formats->property("displayText").toString().contains("H.264"));
+        QVERIFY(audio->property("displayText").toString().contains(QStringLiteral("Русский")));
+        QVERIFY(!audioRate->property("displayText").toString().contains("aLow"));
+        QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,2)));
+        QCOMPARE(backend.uiLanguage(),QString("en"));
+        QCOMPARE(language->property("displayText").toString(),QString("English"));
+        QCOMPARE(QSettings().value("language").toString(),QString("en"));
+        QCOMPARE(yt->property("text").toString(),QString("Up to date"));
+        QVERIFY(audio->property("displayText").toString().contains("Russian"));
+        QVERIFY(size->property("text").toString().contains("26.6"));
+        const auto previewPath=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previewPath.isEmpty()) {
+            auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previewPath+"/english.png"));
+            QVERIFY(QMetaObject::invokeMethod(settings,"open"));
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previewPath+"/english-settings.png"));
+            QVERIFY(QMetaObject::invokeMethod(settings,"close"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,1)));
+        QCOMPARE(backend.uiLanguage(),QString("ru"));
+        QCOMPARE(language->property("currentValue").toString(),QString("ru"));
+        QCOMPARE(yt->property("text").toString(),QStringLiteral("Обновлено"));
         QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
         QCOMPARE(backend.tasks().last().toMap().value("videoId").toString(),QString("vLow"));
         QCOMPARE(backend.tasks().last().toMap().value("audioId").toString(),QString("aLow"));
@@ -374,6 +453,16 @@ private slots:
                 QTest::qWait(300);
                 QVERIFY(win->grabWindow().save(previews+(dark?"/demo-dark.png":"/demo-light.png")));
             }
+            QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,2)));
+            sample["title"]="Kamchatka from above — Pacific Ocean";
+            backend.m_tasks.last()=sample;
+            emit backend.tasksChanged();
+            for (const bool dark:{true,false}) {
+                backend.setDarkTheme(dark);
+                QTest::qWait(300);
+                QVERIFY(win->grabWindow().save(previews+(dark?"/demo-dark-en.png":"/demo-light-en.png")));
+            }
+            QVERIFY(QMetaObject::invokeMethod(language,"activated",Q_ARG(int,1)));
             backend.m_tasks.clear();
             emit backend.tasksChanged();
             backend.m_queuePaused=true;

@@ -1,3 +1,4 @@
+#include <QCoreApplication>
 #include "ChannelPlan.hpp"
 #include "FormatSelector.hpp"
 #include "ThumbnailSelector.hpp"
@@ -54,7 +55,7 @@ QString ChannelPlan::sortForHeight(int height) {
 ChannelPlanResult ChannelPlan::build(const QJsonObject &info) {
     ChannelPlanResult result;
     if (info.value("_type").toString()!="playlist") {
-        result.error=QStringLiteral("Ссылка не содержит список видео канала.");
+        result.error=QCoreApplication::translate("UI","Ссылка не содержит список видео канала.");
         return result;
     }
     result.channelName=info.value("channel").toString().trimmed();
@@ -100,6 +101,6 @@ ChannelPlanResult ChannelPlan::build(const QJsonObject &info) {
         result.videos.append(item);
     };
     for (const QJsonValue &entry:info.value("entries").toArray()) collect(entry.toObject(),0);
-    if (result.videos.isEmpty()) result.error=QStringLiteral("В канале не найдено доступных видео.");
+    if (result.videos.isEmpty()) result.error=QCoreApplication::translate("UI","В канале не найдено доступных видео.");
     return result;
 }

@@ -1,5 +1,9 @@
+#include <QCoreApplication>
 #include "FormatSelector.hpp"
 #include <QJsonArray>
+#include <QLocale>
+#include <QFile>
+#include <QJsonDocument>
 #include <QJsonValue>
 #include <QRegularExpression>
 #include <algorithm>
@@ -16,14 +20,65 @@ double streamRate(const QJsonObject &f,bool video) {
     const double other=f.value(video ? "abr" : "vbr").toDouble();
     return other>0 && total>other ? total-other : 0;
 }
-QString trackName(const QJsonObject &f) {
-    QString language=value(f,"language");
-    QString note=value(f,"format_note");
-    static const QRegularExpression quality("^(?:low|medium|high)(?:\\s*,\\s*|$)",QRegularExpression::CaseInsensitiveOption);
-    note.remove(quality);
-    if (language.isEmpty()) language=QStringLiteral("Язык не указан");
-    return note.isEmpty() ? language : language+QStringLiteral(" · ")+note;
+QString codecName(const QString &raw) {
+    static const QHash<QString,QString> names={
+        {"avc1","H.264"},{"avc3","H.264"},{"avc","H.264"},{"h264","H.264"},
+        {"hvc1","H.265"},{"hev1","H.265"},{"hevc","H.265"},{"h265","H.265"},
+        {"av01","AV1"},{"vp09","VP9"},{"vp08","VP8"},{"mp4v","MPEG-4"},
+        {"mp4a","AAC"},{"opus","Opus"},{"vorbis","Vorbis"},{"ac3","Dolby Digital"},
+        {"ac-3","Dolby Digital"},{"ec-3","Dolby Digital Plus"},{"eac3","Dolby Digital Plus"},
+        {"none",""},{"unknown",""}
+    };
+    const auto key=raw.toLower().section('.',0,0);
+    if (raw=="mp4a.40.5" || raw=="mp4a.40.29") return "HE-AAC";
+    if (raw=="mp4a.40.34") return "MP3";
+    if (key.startsWith("pcm_")) return "PCM";
+    return names.value(key,key.toUpper());
 }
+
+QLocale::Language languageOf(QString tag) {
+    return QLocale::codeToLanguage(tag.replace('_','-').section('-',0,0).toLower());
+}
+
+QVariantMap trackInfo(const QJsonObject &f, QLocale::Language preferred) {
+    static const auto russian=[]{
+        QFile file(":/translations/languages_ru.json");
+        if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }();
+    const auto tag=value(f,"language").replace('_','-');
+    const auto lang=languageOf(tag);
+    const bool known=lang!=QLocale::AnyLanguage && lang!=QLocale::C;
+    const auto english=known ? QLocale::languageToString(lang) : QString();
+    const auto ru=russian.value(QLocale::languageToCode(lang)).toString(english);
+    const auto region=tag.section('-',1,1);
+    const auto suffix=known && (region.size()==2 || region.size()==4) ? " ("+region+")" : QString();
+    const auto note=value(f,"format_note").toLower();
+    QString role;
+    if (note.contains("descriptive") || note.contains("description") || note.contains("аудиоопис")) role="description";
+    else if (note.contains("auto-dub") || note.contains("auto dub") || note.contains("автодуб")) role="auto";
+    else if (note.contains("dubbed") || note.contains("дубляж")) role="dub";
+    else if (note.contains("original") || note.contains("оригин")) role="original";
+    // Retain provider-specific track names, but group bitrate variants together.
+    QString name;
+    if (!hasVideo(f)) {
+        static const QRegularExpression metadata(
+            R"(\b(?:low|medium|high|original|dubbed|auto[ -]dubbed|audio description|descriptive|оригинал|дубляж|автодубляж|аудиоописание)\b)",
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        static const QRegularExpression edges(R"(^[ ,()\[\]-]+|[ ,()\[\]-]+$)");
+        name=value(f,"format_note").remove(metadata).simplified().remove(edges);
+        if (name.compare(english,Qt::CaseInsensitive)==0 || name.compare(ru,Qt::CaseInsensitive)==0
+            || name.compare(tag,Qt::CaseInsensitive)==0) name.clear();
+    }
+    return {{"trackName",name},{"language",tag},{"languageEn",english+suffix},{"languageRu",ru+suffix},
+            {"preferred",known && lang==preferred},{"role",role},
+            {"originalRussian",lang==QLocale::Russian && role=="original"}};
+}
+}
+
+QString FormatSelector::systemLanguage() {
+    const auto locale=QLocale::system();
+    return locale.uiLanguages().value(0,locale.name());
 }
 
 qint64 FormatSelector::estimatedBytes(const QJsonObject &f, double duration) {
@@ -42,6 +97,7 @@ qint64 FormatSelector::estimatedBytes(const QJsonObject &f, double duration) {
 }
 
 QVariantList FormatSelector::videos(const QJsonObject &info) {
+    const auto preferred=languageOf(systemLanguage());
     QVariantList result;
     const double duration=info.value("duration").toDouble();
     for (const auto &entry: info.value("formats").toArray()) {
@@ -50,49 +106,49 @@ QVariantList FormatSelector::videos(const QJsonObject &info) {
         const int height=f.value("height").toInt();
         const int fps=qRound(f.value("fps").toDouble());
         const qint64 bytes=estimatedBytes(f,duration);
-        const QString codec=value(f,"vcodec");
-        const QString ext=value(f,"ext");
-        const QString label=QStringLiteral("%1p · %2 FPS · %3 · %4%5")
-            .arg(height>0?QString::number(height):QStringLiteral("?"))
-            .arg(fps>0?QString::number(fps):QStringLiteral("?"),codec,ext,
-                 bytes>0?QStringLiteral(" · ~%1 MB").arg(qRound64(bytes/1048576.0)):QString());
-        result.append(QVariantMap{{"id",value(f,"format_id")},{"label",label},
-            {"height",height},{"fps",fps},{"codec",codec},{"ext",ext},
+        auto stream=trackInfo(f,preferred);
+        stream.insert(QVariantMap{{"id",value(f,"format_id")},{"height",height},{"fps",fps},
+            {"codec",codecName(value(f,"vcodec"))},{"ext",value(f,"ext")},
+            {"range",value(f,"dynamic_range")},
             {"bitrate",streamRate(f,true)},{"audioRate",hasAudio(f)?streamRate(f,false):0},
-            {"audioCodec",value(f,"acodec")},{"language",value(f,"language")},
+            {"audioCodec",codecName(value(f,"acodec"))},
             {"bytes",bytes},{"hasAudio",hasAudio(f)}});
+        result.append(stream);
     }
     std::stable_sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){
         const auto x=a.toMap(),y=b.toMap();
         if (x.value("height")!=y.value("height")) return x.value("height").toInt()>y.value("height").toInt();
         if (x.value("fps")!=y.value("fps")) return x.value("fps").toInt()>y.value("fps").toInt();
+        if (x.value("preferred")!=y.value("preferred")) return x.value("preferred").toBool();
         return x.value("bitrate").toDouble()>y.value("bitrate").toDouble();
     });
     return result;
 }
 
-QVariantList FormatSelector::audios(const QJsonObject &info) {
+QVariantList FormatSelector::audios(const QJsonObject &info,const QString &preferred) {
     QVariantList result;
     const double duration=info.value("duration").toDouble();
     for (const auto &entry: info.value("formats").toArray()) {
         const auto f=entry.toObject();
         if (!hasAudio(f) || hasVideo(f) || value(f,"format_id").isEmpty()) continue;
         const qint64 bytes=estimatedBytes(f,duration);
-        const QString language=value(f,"language");
-        const QString note=value(f,"format_note").toLower();
-        const bool originalRussian=(language.compare("ru",Qt::CaseInsensitive)==0 ||
-            language.startsWith("ru-",Qt::CaseInsensitive)) &&
-            (note.contains("original") || note.contains(QStringLiteral("оригин")));
-        const QString label=QStringLiteral("%1 · %2 · %3%4")
-            .arg(trackName(f),value(f,"acodec"),value(f,"format_id"),
-                 bytes>0?QStringLiteral(" · ~%1 MB").arg(qRound64(bytes/1048576.0)):QString());
-        result.append(QVariantMap{{"id",value(f,"format_id")},{"label",label},
-            {"track",trackName(f)},{"bitrate",streamRate(f,false)},{"channels",f.value("audio_channels").toInt()},
-            {"language",language},{"codec",value(f,"acodec")},{"bytes",bytes},
-            {"note",value(f,"format_note")},{"originalRussian",originalRussian}});
+        auto stream=trackInfo(f,languageOf(preferred));
+        stream.insert(QVariantMap{{"id",value(f,"format_id")},{"bitrate",streamRate(f,false)},
+            {"channels",f.value("audio_channels").toInt()},{"codec",codecName(value(f,"acodec"))},{"bytes",bytes}});
+        result.append(stream);
     }
     std::stable_sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){
-        return a.toMap().value("bitrate").toDouble()>b.toMap().value("bitrate").toDouble();
+        const auto x=a.toMap(),y=b.toMap();
+        if (x.value("preferred")!=y.value("preferred")) return x.value("preferred").toBool();
+        const auto rank=[](const QVariantMap &track) {
+            const auto role=track.value("role").toString();
+            if (role=="original") return 0;
+            if (role=="description") return 3;
+            if (role=="auto") return 2;
+            return 1;
+        };
+        if (rank(x)!=rank(y)) return rank(x)<rank(y);
+        return x.value("bitrate").toDouble()>y.value("bitrate").toDouble();
     });
     return result;
 }
@@ -103,14 +159,14 @@ Selection FormatSelector::select(const QJsonObject &info,const QString &videoId,
     for (const auto &v:vs) if (v.toMap().value("id").toString()==videoId) {
         s.videoId=videoId; s.estimatedBytes=v.toMap().value("bytes").toLongLong(); break;
     }
-    if (s.videoId.isEmpty()) { s.error=QStringLiteral("Выбранный видеоформат недоступен."); return s; }
+    if (s.videoId.isEmpty()) { s.error=QCoreApplication::translate("UI","Выбранный видеоформат недоступен."); return s; }
     const auto selectedVideo=std::find_if(vs.begin(),vs.end(),[&](const QVariant &v){return v.toMap().value("id").toString()==videoId;});
     if ((*selectedVideo).toMap().value("hasAudio").toBool()) return s;
-    if (audioId.isEmpty()) { s.error=QStringLiteral("Для этого видео выберите аудиодорожку."); return s; }
+    if (audioId.isEmpty()) { s.error=QCoreApplication::translate("UI","Для этого видео выберите аудиодорожку."); return s; }
     for (const auto &a:as) if (a.toMap().value("id").toString()==audioId) {
         s.audioId=audioId; s.estimatedBytes+=a.toMap().value("bytes").toLongLong(); return s;
     }
-    s.error=QStringLiteral("Выбранная аудиодорожка недоступна. Загрузка остановлена без замены дорожки.");
+    s.error=QCoreApplication::translate("UI","Выбранная аудиодорожка недоступна. Загрузка остановлена без замены дорожки.");
     return s;
 }
 

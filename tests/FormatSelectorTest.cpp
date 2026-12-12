@@ -19,6 +19,32 @@ private slots:
         QCOMPARE(FormatSelector::select(info,"combined","audio").estimatedBytes,39100000);
         QCOMPARE(FormatSelector::audios(info).first().toMap().value("bytes").toLongLong(),2000000);
     }
+    void systemLanguageComesFirst() {
+        const auto info=QJsonDocument::fromJson(R"({"formats":[
+          {"format_id":"ru","language":"ru_RU","acodec":"opus","abr":320,"format_note":"original"},
+          {"format_id":"unknown","acodec":"opus","abr":400},
+          {"format_id":"us","language":"en-US","acodec":"mp4a.40.2","abr":64},
+          {"format_id":"uk","language":"eng","acodec":"opus","abr":128},
+          {"format_id":"video","vcodec":"avc1.640028","acodec":"none"}
+        ]})").object();
+        const auto tracks=FormatSelector::audios(info,"en_GB");
+        QCOMPARE(tracks.size(),4);
+        QCOMPARE(tracks[0].toMap()["id"].toString(),QString("uk"));
+        QCOMPARE(tracks[1].toMap()["codec"].toString(),QString("AAC"));
+        QCOMPARE(tracks[1].toMap()["languageEn"].toString(),QString("English (US)"));
+        QCOMPARE(FormatSelector::audios(info,"rus").first().toMap()["id"].toString(),QString("ru"));
+        QCOMPARE(FormatSelector::audios(info,"fr").first().toMap()["id"].toString(),QString("ru"));
+        QCOMPARE(FormatSelector::videos(info).first().toMap()["codec"].toString(),QString("H.264"));
+    }
+    void namedTracks() {
+        const auto info=QJsonDocument::fromJson(R"({"formats":[
+          {"format_id":"a","language":"en","acodec":"aac","format_note":"medium, English original"},
+          {"format_id":"b","language":"en","acodec":"aac","format_note":"low, Director commentary"}
+        ]})").object();
+        const auto audio=FormatSelector::audios(info,"en");
+        QVERIFY(audio[0].toMap()["trackName"].toString().isEmpty());
+        QCOMPARE(audio[1].toMap()["trackName"].toString(),QString("Director commentary"));
+    }
     void rejectsUnavailableAudio();
     void excludesAudioOnlyFromVideo();
     void marksOnlyExplicitRussianOriginal();
@@ -45,7 +71,7 @@ void FormatSelectorTest::excludesAudioOnlyFromVideo() {
     QCOMPARE(FormatSelector::audios(fixture()).size(),2);
 }
 void FormatSelectorTest::marksOnlyExplicitRussianOriginal() {
-    const auto tracks=FormatSelector::audios(fixture());
+    const auto tracks=FormatSelector::audios(fixture(),"en-US");
     QCOMPARE(tracks.at(0).toMap().value("originalRussian").toBool(),false);
     QCOMPARE(tracks.at(1).toMap().value("originalRussian").toBool(),true);
 }

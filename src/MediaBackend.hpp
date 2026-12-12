@@ -1,4 +1,5 @@
 #pragma once
+#include <QTranslator>
 #include <QObject>
 #include <QProcess>
 #include <QJsonObject>
@@ -8,6 +9,8 @@
 
 class MediaBackend final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    Q_PROPERTY(QString uiLanguage READ uiLanguage NOTIFY languageChanged)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY darkThemeChanged)
     Q_PROPERTY(bool analyzing READ analyzing NOTIFY analyzingChanged)
     Q_PROPERTY(bool channelScanning READ channelScanning NOTIFY channelChanged)
@@ -26,6 +29,9 @@ class MediaBackend final : public QObject {
 public:
     explicit MediaBackend(QObject *parent=nullptr);
     ~MediaBackend() override;
+    QString language() const { return m_language; }
+    QString uiLanguage() const { return m_uiLanguage; }
+    void setLanguage(const QString &language);
     bool darkTheme() const { return m_darkTheme; }
     void setDarkTheme(bool dark);
     bool analyzing() const { return m_analyzing; }
@@ -64,6 +70,7 @@ public:
     Q_INVOKABLE QString useExistingFFmpeg();
     Q_INVOKABLE void enqueueUrl(const QString &url);
 signals:
+    void languageChanged();
     void darkThemeChanged();
     void analyzingChanged();
     void channelChanged();
@@ -73,6 +80,8 @@ signals:
     void queuePausedChanged();
     void settingsChanged();
 private:
+    QTranslator m_english;
+    QString m_language, m_uiLanguage;
     bool validUrl(const QString &url) const;
     void setError(const QString &message);
     void startNext();

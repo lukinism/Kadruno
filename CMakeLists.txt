@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(Kadruno VERSION 0.2.0 LANGUAGES CXX)
+project(Kadruno VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Network Sql Widgets Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Network Sql Widgets Test LinguistTools)
 qt_standard_project_setup(REQUIRES 6.8)
 set(MEDIA_BACKEND_SOURCES
     src/MediaBackend.hpp src/MediaBackend.cpp
@@ -56,3 +56,13 @@ if(BUILD_TESTING)
   target_link_libraries(channel_plan_test PRIVATE Qt6::Core Qt6::Test)
   add_test(NAME channel_plan_test COMMAND channel_plan_test)
 endif()
+
+set(i18n_targets Kadruno)
+if(BUILD_TESTING)
+  list(APPEND i18n_targets media_backend_test)
+endif()
+qt_add_translations(TARGETS ${i18n_targets} SOURCE_TARGETS Kadruno
+    TS_FILES translations/kadruno_en.ts RESOURCE_PREFIX "/i18n")
+foreach(target IN LISTS i18n_targets)
+  qt_add_resources(${target} language_names PREFIX "/" FILES translations/languages_ru.json)
+endforeach()

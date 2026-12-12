@@ -33,6 +33,7 @@ int main(int argc,char *argv[]) {
     installer.checkUpdates();
     syncTools();
     QQmlApplicationEngine engine;
+    QObject::connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("backend",&backend);
     engine.rootContext()->setContextProperty("installer",&installer);
     engine.loadFromModule("Kadruno","Main");
