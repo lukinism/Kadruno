@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDateTime>
 #include <QFile>
@@ -26,11 +27,28 @@
 #include <QUuid>
 
 namespace {
+const QJsonDocument &releaseNotes() {
+    static const auto notes=[] {
+        QFile file(":/translations/changelog.json");
+        if (!file.open(QIODevice::ReadOnly)) return QJsonDocument{};
+        return QJsonDocument::fromJson(file.readAll());
+    }();
+    return notes;
+}
 QString defaultFolder() { return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation); }
 QString stateFolder() {
     const QString path=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(path);
     return path;
+}
+bool needsLogin(const QString &message) {
+    return message.contains("sign in",Qt::CaseInsensitive)
+        || message.contains("login required",Qt::CaseInsensitive)
+        || message.contains("requires authentication",Qt::CaseInsensitive)
+        || message.contains("log in",Qt::CaseInsensitive);
+}
+QString loginMessage() {
+    return QCoreApplication::translate("UI","Сайт требует входа или подтверждения. Проверьте доступ к ссылке в браузере.");
 }
 QString taskId(const QVariantMap &t) { return t.value("id").toString(); }
 QString channelTaskKey(const QString &folder,const QString &url) {
@@ -70,6 +88,8 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
     QSettings s;
     if (!m_english.load(":/i18n/kadruno_en.qm")) qWarning("English translation missing");
     setLanguage(s.value("language","auto").toString());
+    m_browser=s.value("browser","system").toString();
+    refreshBrowsers();
     m_darkTheme=s.value("darkTheme",true).toBool();
     m_folder=s.value("downloadFolder",defaultFolder()).toString();
     m_ytDlp=s.value("ytDlpPath").toString();
@@ -94,8 +114,16 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
     });
     connect(&m_analysis,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
         m_analysisTimeout.stop(); m_analyzing=false; emit analyzingChanged();
+        if (m_analysis.program()!=resolvedYtDlpPath()) {
+            setError(QCoreApplication::translate("UI","Выбран другой yt-dlp. Повторите анализ ссылки."));
+            return;
+        }
         if (status!=QProcess::NormalExit || code!=0) {
-            if (m_error.isEmpty()) setError(QCoreApplication::translate("UI","Не удалось получить данные видео: ")+QString::fromUtf8(m_analysis.readAllStandardError()).left(500));
+            const auto details=QString::fromUtf8(m_analysis.readAllStandardError());
+            if (m_error.isEmpty()) {
+                if (needsLogin(details)) setError(loginMessage(),m_analysis.arguments().last());
+                else setError(QCoreApplication::translate("UI","Не удалось получить данные видео: ")+details.right(500));
+            }
             return;
         }
         QJsonParseError parseError;
@@ -144,7 +172,7 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
         m_channelScanning=false;emit channelChanged();
         if (m_channelCancelled) {setChannelStatus(QCoreApplication::translate("UI","Получение списка отменено."));return;}
         if (status!=QProcess::NormalExit || code!=0) {
-            setChannelStatus(QCoreApplication::translate("UI","Не удалось получить список видео: ")+m_channelError.trimmed().right(500));
+            setChannelStatus(needsLogin(m_channelError) ? loginMessage() : QCoreApplication::translate("UI","Не удалось получить список видео: ")+m_channelError.trimmed().right(500));
             return;
         }
         const auto doc=QJsonDocument::fromJson(m_channelOutput);
@@ -251,6 +279,8 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
     connect(&m_download,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
         m_downloadTimeout.stop();
         rememberFiles();
+        m_downloadError+=QString::fromUtf8(m_download.readAllStandardError());
+        if (needsLogin(m_downloadError)) m_downloadError=loginMessage();
         if (m_active>=0 && m_active<m_tasks.size() && !m_ignoreDownloadResult) {
             const bool cancelled=m_tasks.at(m_active).toMap().value("state")=="Отменено";
             if (!cancelled) updateTask(m_active,{{"state",status==QProcess::NormalExit && code==0?"Готово":"Ошибка"},
@@ -268,6 +298,25 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
         }
     });
     startNext();
+}
+
+QVariantList MediaBackend::changelog() const {
+    return releaseNotes().array().toVariantList();
+}
+
+QString MediaBackend::changelogKey() {
+    // Repackaging under the same version can introduce another set of changes.
+    const auto id=QCryptographicHash::hash(releaseNotes().toJson(QJsonDocument::Compact),
+                                          QCryptographicHash::Sha256).toHex();
+    return "changelog/"+QCoreApplication::applicationVersion()+"/"+QString::fromLatin1(id);
+}
+
+bool MediaBackend::changelogPending() const {
+    return !releaseNotes().array().isEmpty() && !QSettings().value(changelogKey(),false).toBool();
+}
+
+void MediaBackend::markChangelogShown() {
+    QSettings().setValue(changelogKey(),true);
 }
 
 void MediaBackend::setLanguage(const QString &language) {
@@ -304,7 +353,90 @@ MediaBackend::~MediaBackend() {
     QSqlDatabase::removeDatabase(connection);
 }
 
-void MediaBackend::setError(const QString &message) {m_error=message;emit errorChanged();}
+void MediaBackend::setError(const QString &message,const QString &browserUrl) {
+    m_error=message;
+    m_browserUrl=browserUrl;
+    emit errorChanged();
+}
+void MediaBackend::refreshBrowsers() {
+    struct Browser {
+        QString id;
+        QString relativePath;
+    };
+    static const Browser supported[]={
+        {"chrome","Google/Chrome/Application/chrome.exe"},
+        {"firefox","Mozilla Firefox/firefox.exe"},
+        {"edge","Microsoft/Edge/Application/msedge.exe"},
+        {"opera","Opera/opera.exe"},
+        {"opera","Programs/Opera/opera.exe"},
+        {"opera","Opera/launcher.exe"},
+        {"opera","Programs/Opera/launcher.exe"},
+        {"brave","BraveSoftware/Brave-Browser/Application/brave.exe"},
+        {"yandex","Yandex/YandexBrowser/Application/browser.exe"},
+        {"vivaldi","Vivaldi/Application/vivaldi.exe"}
+    };
+    QStringList registered;
+#ifdef Q_OS_WIN
+    for (const auto hive : {"HKEY_CURRENT_USER","HKEY_LOCAL_MACHINE"}) {
+        QSettings registry(QString::fromLatin1(hive)+"\\Software",QSettings::NativeFormat);
+        registry.beginGroup("Clients/StartMenuInternet");
+        for (const auto &client : registry.childGroups()) {
+            const QString command=registry.value(client+"/shell/open/command/.").toString();
+            // Only consider the executable, never the registered command-line arguments.
+            registered << QProcess::splitCommand(command).value(0);
+        }
+        registry.endGroup();
+        for (const auto &browser : supported) {
+            const auto key="Microsoft/Windows/CurrentVersion/App Paths/"+QFileInfo(browser.relativePath).fileName()+"/.";
+            registered << registry.value(key).toString().remove('"');
+        }
+    }
+#endif
+    QMap<QString,QString> found;
+    for (const auto &browser : supported) {
+        if (found.contains(browser.id)) continue;
+        QStringList paths=registered;
+        for (const auto key : {"ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA"}) {
+            const auto base=qEnvironmentVariable(key);
+            if (!base.isEmpty()) paths << QDir(base).filePath(browser.relativePath);
+        }
+        const auto exe=QFileInfo(browser.relativePath).fileName();
+        for (const auto &path : paths) {
+            if (path.isEmpty()) continue;
+            const QFileInfo file(QDir::fromNativeSeparators(path));
+            if (!file.isAbsolute() || file.fileName().compare(exe,Qt::CaseInsensitive)!=0) continue;
+            if (browser.id=="yandex" && !file.filePath().contains("Yandex",Qt::CaseInsensitive)) continue;
+            if (exe=="launcher.exe" && !file.dir().dirName().startsWith("Opera",Qt::CaseInsensitive)) continue;
+            if (!file.isFile()) continue;
+            found.insert(browser.id,file.absoluteFilePath());
+            break;
+        }
+    }
+    if (m_browsers!=found) {
+        m_browsers=found;
+        emit browsersChanged();
+    }
+    if (!m_browsers.contains(m_browser)) setBrowser("system");
+}
+
+void MediaBackend::setBrowser(const QString &id) {
+    const auto selected=m_browsers.contains(id) ? id : QStringLiteral("system");
+    if (selected==m_browser) return;
+    m_browser=selected;
+    QSettings().setValue("browser",selected);
+    emit browserChanged();
+}
+
+bool MediaBackend::openInBrowser(const QString &url) {
+    if (!validUrl(url)) return false;
+    const QUrl target(url);
+    if (m_browser!="system") {
+        const auto path=m_browsers.value(m_browser);
+        if (!QFileInfo(path).isFile()) setBrowser("system");
+        else if (QProcess::startDetached(path,{target.toString(QUrl::FullyEncoded)})) return true;
+    }
+    return QDesktopServices::openUrl(target);
+}
 void MediaBackend::setChannelStatus(const QString &message) {m_channelStatus=message;emit channelChanged();}
 bool MediaBackend::validUrl(const QString &url) const {
     const QUrl u(url);
@@ -318,7 +450,14 @@ QString MediaBackend::executable(const QString &configured,const QString &name) 
     }
     return QStandardPaths::findExecutable(name);
 }
-QString MediaBackend::resolvedYtDlpPath() const {return executable(m_ytDlp,"yt-dlp.exe");}
+QString MediaBackend::resolvedYtDlpPath() const {
+    if (!m_ytDlp.isEmpty()) {
+        const QFileInfo selected(m_ytDlp);
+        return selected.isFile() ? selected.absoluteFilePath() : QString();
+    }
+    const auto normal=executable({},"yt-dlp.exe");
+    return normal.isEmpty() ? executable({},"yt-dlp_x86.exe") : normal;
+}
 QString MediaBackend::resolvedFFmpegPath() const {
     const QString path=executable(m_ffmpeg,"ffmpeg.exe");
     return !path.isEmpty() && QFileInfo::exists(QFileInfo(path).absolutePath()+"/ffprobe.exe")?path:QString();
@@ -344,7 +483,7 @@ void MediaBackend::analyze(const QString &url) {
     if (m_analyzing) return;
     const QString trimmed=url.trimmed();
     if (!validUrl(trimmed)) {setError(QCoreApplication::translate("UI","Введите корректную ссылку http или https."));return;}
-    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    const QString tool=resolvedYtDlpPath();
     if (tool.isEmpty()) {setError(QCoreApplication::translate("UI","yt-dlp не найден. Укажите путь в настройках."));return;}
     m_info={};m_video={};m_videos={};m_audios={};emit videoChanged();setError({});
     m_analysisOutput.clear();m_analyzing=true;emit analyzingChanged();
@@ -362,7 +501,7 @@ void MediaBackend::scanChannel(const QString &url,int targetHeight) {
     if (!QFileInfo(m_folder).isDir() || !QFileInfo(m_folder).isWritable()) {
         setChannelStatus(QCoreApplication::translate("UI","Папка сохранения недоступна для записи."));return;
     }
-    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    const QString tool=resolvedYtDlpPath();
     if (tool.isEmpty()) {setChannelStatus(QCoreApplication::translate("UI","yt-dlp не найден. Укажите путь в настройках."));return;}
     m_channelFolder=m_folder;
     m_channelTargetHeight=targetHeight;
@@ -393,7 +532,32 @@ void MediaBackend::setDownloadFolder(const QString &folder) {
     if (!info.isDir() || !info.isWritable()) {setError(QCoreApplication::translate("UI","Папка недоступна для записи."));return;}
     m_folder=info.absoluteFilePath();QSettings().setValue("downloadFolder",m_folder);emit settingsChanged();
 }
-void MediaBackend::setYtDlpPath(const QString &path) {m_ytDlp=path;QSettings().setValue("ytDlpPath",path);emit settingsChanged();startNext();}
+QString MediaBackend::downloadedX86Path() const {
+    const auto downloads=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    if (downloads.isEmpty()) return {};
+    const QFileInfo file(QDir(downloads),"yt-dlp_x86.exe");
+    return file.isFile() ? file.absoluteFilePath() : QString();
+}
+void MediaBackend::chooseYtDlp() {
+    const auto file=QFileDialog::getOpenFileName(nullptr,QCoreApplication::translate("UI","Выбрать yt-dlp"),
+        resolvedYtDlpPath(),QStringLiteral("yt-dlp (yt-dlp.exe yt-dlp_x86.exe)"));
+    if (!file.isEmpty()) setYtDlpPath(file);
+}
+void MediaBackend::setYtDlpPath(const QString &path) {
+    auto selected=path.trimmed();
+    if (selected.size()>1 && selected.front()=='"' && selected.back()=='"')
+        selected=selected.mid(1,selected.size()-2);
+    selected=QDir::fromNativeSeparators(selected);
+    if (selected==m_ytDlp) return;
+    m_ytDlp=selected;
+    QSettings().setValue("ytDlpPath",selected);
+    emit settingsChanged();
+    if (!m_video.isEmpty()) {
+        m_info={};m_video={};m_videos={};m_audios={};
+        emit videoChanged();
+    }
+    startNext();
+}
 void MediaBackend::setFfmpegPath(const QString &path) {m_ffmpeg=path;QSettings().setValue("ffmpegPath",path);emit settingsChanged();}
 QString MediaBackend::chooseFolder() {
     const QString folder=QFileDialog::getExistingDirectory(nullptr,QCoreApplication::translate("UI","Папка загрузок"),m_folder);
@@ -519,7 +683,7 @@ void MediaBackend::loadTasks() {
 }
 void MediaBackend::startNext() {
     if (m_queuePaused || m_active>=0 || m_download.state()!=QProcess::NotRunning) return;
-    const QString tool=executable(m_ytDlp,"yt-dlp.exe");
+    const QString tool=resolvedYtDlpPath();
     if (tool.isEmpty()) {if (!m_tasks.isEmpty()) setError(QCoreApplication::translate("UI","yt-dlp не найден. Укажите путь в настройках."));return;}
     const int count=m_tasks.size();
     for (int step=0;step<count;++step) {

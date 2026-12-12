@@ -73,5 +73,5 @@ endif()
 qt_add_translations(TARGETS ${i18n_targets} SOURCE_TARGETS Kadruno
     TS_FILES translations/kadruno_en.ts RESOURCE_PREFIX "/i18n")
 foreach(target IN LISTS i18n_targets)
-  qt_add_resources(${target} language_names PREFIX "/" FILES translations/languages_ru.json)
+  qt_add_resources(${target} language_names PREFIX "/" FILES translations/languages_ru.json translations/changelog.json)
 endforeach()

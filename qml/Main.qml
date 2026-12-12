@@ -77,7 +77,7 @@ ApplicationWindow {
     readonly property bool showAppUpdate: appAvailable && dismissedApp !== installer.appRelease
     readonly property string releaseUrl: "https://github.com/lukinism/Kadruno/releases/tag/" + installer.appRelease
     function openAppRelease() {
-        if (appAvailable && Qt.openUrlExternally(releaseUrl)) dismissedApp=installer.appRelease
+        if (appAvailable && backend.openInBrowser(releaseUrl)) dismissedApp=installer.appRelease
     }
     property string dismissedYt: "-"
     property string dismissedFf: "-"
@@ -691,9 +691,24 @@ ApplicationWindow {
                     ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Вставить из буфера")
                 }
             }
-            Label {
+            RowLayout {
                 visible: backend.error.length > 0
-                text: backend.error; color: window.dangerInk; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                Layout.fillWidth: true
+                Label {
+                    text: backend.error; textFormat: Text.PlainText
+                    color: window.dangerInk; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                DialogButton {
+                    id: browserButton
+                    visible: !!backend.browserUrl && backend.browserUrl === urlInput.text.trim()
+                    text: qsTranslate("UI","Открыть в браузере")
+                    onClicked: if (!backend.openInBrowser(backend.browserUrl)) browserWarning.open()
+                    ToolTip {
+                        id: browserWarning
+                        timeout: 3500
+                        text: qsTranslate("UI","Не удалось открыть ссылку. Проверьте браузер по умолчанию.")
+                    }
+                }
             }
             Rectangle {
                 visible: !!backend.video.title
@@ -1315,7 +1330,7 @@ ApplicationWindow {
         anchors.margins: 18
         z: 100
         width: 336; height: 82; radius: 14
-        visible: !settingsPopup.visible && (window.showAppUpdate || (window.unseenUpdate && !installer.busy))
+        visible: !settingsPopup.visible && !changelogPopup.visible && (window.showAppUpdate || (window.unseenUpdate && !installer.busy))
         color: updateLink.hovered ? window.accentHover : window.accentSoft
         border.color: window.accentLine
         Button {
@@ -1345,8 +1360,120 @@ ApplicationWindow {
         }
     }
 
+    Component.onCompleted: {
+        if (backend.changelogPending()) Qt.callLater(changelogPopup.open)
+    }
+
+    Popup {
+        id: changelogPopup
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(524,window.width-48)
+        height: Math.min(window.height-40,notesColumn.implicitHeight+162)
+        padding: 24
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 18; color: window.popup; border.color: window.strongLine }
+        onOpened: {
+            notesScroll.contentItem.contentY=0
+            backend.markChangelogShown()
+            dismissChangelog.forceActiveFocus()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 16
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    id: changelogTitle
+                    text: qsTranslate("UI","Что нового")
+                    color: window.ink
+                    font.pixelSize: 23; font.bold: true
+                }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    implicitWidth: buildLabel.implicitWidth+22
+                    implicitHeight: 28
+                    radius: 14
+                    color: window.accentSoft
+                    Label {
+                        id: buildLabel
+                        anchors.centerIn: parent
+                        text: "Kadruno " + Qt.application.version
+                        font.pixelSize: 13; font.weight: Font.DemiBold
+                        color: window.accentInk
+                    }
+                }
+            }
+            ScrollView {
+                id: notesScroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ColumnLayout {
+                    id: notesColumn
+                    width: notesScroll.availableWidth-10
+                    spacing: 16
+                    Repeater {
+                        model: backend.changelog
+                        delegate: RowLayout {
+                            required property var modelData
+                            readonly property var entry: modelData[backend.uiLanguage]
+                            id: changeRow
+                            Layout.fillWidth: true
+                            spacing: 14
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                                color: window.accentSoft; radius: 11
+                                UiIcon {
+                                    anchors.centerIn: parent
+                                    name: changeRow.modelData.icon
+                                    tint: window.accent
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: changeRow.entry.title
+                                    color: window.ink; font.pixelSize: 15; font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: changeRow.entry.text
+                                    color: window.muted; font.pixelSize: 14
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Button {
+                id: dismissChangelog
+                Layout.alignment: Qt.AlignRight
+                Layout.preferredWidth: 118; Layout.preferredHeight: 38
+                text: qsTranslate("UI","Понятно")
+                font.pixelSize: 14; font.weight: Font.DemiBold
+                palette.buttonText: "white"
+                background: Rectangle {
+                    radius: 10
+                    color: dismissChangelog.hovered ? window.primaryHover : window.primary
+                }
+                onClicked: changelogPopup.close()
+            }
+        }
+    }
+
     Popup {
         id: settingsPopup
+        onAboutToShow: backend.refreshBrowsers()
         onOpened: window.dismissUpdates()
         onClosed: window.dismissUpdates()
         x: (window.width - width) / 2
@@ -1363,16 +1490,50 @@ ApplicationWindow {
             Label { text: qsTranslate("UI","Настройки и обновления"); font.pixelSize: 19; font.bold: true; color: window.ink }
             RowLayout {
                 Layout.fillWidth: true
-                Label { text: qsTranslate("UI","Язык интерфейса"); color: window.ink; Layout.fillWidth: true }
-                StyledCombo {
-                    id: languageChoice
-                    Layout.preferredWidth: 204
-                    model: [{label:qsTranslate("UI","Как в системе"),value:"auto"},
-                            {label:"Русский",value:"ru"},{label:"English",value:"en"}]
-                    Component.onCompleted: currentIndex=indexOfValue(backend.language)
-                    onActivated: index => {
-                        window.changeLanguage(model[index].value)
-                        currentIndex=indexOfValue(backend.language)
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 200
+                    Label { text: qsTranslate("UI","Язык интерфейса"); color: window.ink }
+                    StyledCombo {
+                        id: languageChoice
+                        Layout.fillWidth: true
+                        model: [{label:qsTranslate("UI","Как в системе"),value:"auto"},
+                                {label:"Русский",value:"ru"},{label:"English",value:"en"}]
+                        Component.onCompleted: currentIndex=indexOfValue(backend.language)
+                        onActivated: index => {
+                            window.changeLanguage(model[index].value)
+                            currentIndex=indexOfValue(backend.language)
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 200
+                    Label { text: qsTranslate("UI","Браузер"); color: window.ink }
+                    StyledCombo {
+                        id: browserChoice
+                        Layout.fillWidth: true
+                        model: {
+                            const available=backend.browsers
+                            const options=[{label:"Google Chrome",value:"chrome"},
+                                           {label:"Mozilla Firefox",value:"firefox"},
+                                           {label:"Microsoft Edge",value:"edge"},
+                                           {label:"Opera",value:"opera"},
+                                           {label:"Brave",value:"brave"},
+                                           {label:qsTranslate("UI","Яндекс Браузер"),value:"yandex"},
+                                           {label:"Vivaldi",value:"vivaldi"}]
+                            return [{label:qsTranslate("UI","По умолчанию"),value:"system"}]
+                                    .concat(options.filter(item => available.includes(item.value)))
+                        }
+                        function syncSelection() { currentIndex=Math.max(0,indexOfValue(backend.browser)) }
+                        Component.onCompleted: syncSelection()
+                        onModelChanged: Qt.callLater(syncSelection)
+                        onActivated: index => backend.browser=model[index].value
+                        Connections {
+                            target: backend
+                            function onBrowserChanged() { browserChoice.syncSelection() }
+                        }
                     }
                 }
             }
@@ -1383,6 +1544,12 @@ ApplicationWindow {
                     color: window.ink
                     text: "Kadruno " + Qt.application.version
                     font.pixelSize: 14; font.weight: Font.DemiBold
+                }
+                DialogButton {
+                    id: changelogButton
+                    visible: backend.changelog.length>0
+                    text: qsTranslate("UI","Что нового")
+                    onClicked: changelogPopup.open()
                 }
                 Label {
                     visible: !window.appAvailable
@@ -1399,17 +1566,46 @@ ApplicationWindow {
                 }
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
-            Label { text: backend.resolvedYtDlpPath ? qsTranslate("UI","yt-dlp · установлен") : qsTranslate("UI","yt-dlp · не найден"); color: window.muted }
+            Label {
+                id: ytVersionLabel
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: backend.resolvedYtDlpPath
+                    ? backend.resolvedYtDlpPath.split("/").pop() + (installer.ytVersion ? "  ·  " + installer.ytVersion : "")
+                    : qsTranslate("UI","yt-dlp · не найден")
+                color: backend.ytDlpPath && !backend.resolvedYtDlpPath ? window.warning : window.muted
+            }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 TextField {
-                    Layout.fillWidth: true; text: backend.ytDlpPath || backend.resolvedYtDlpPath
+                    id: ytPathField
+                    enabled: !installer.busy
+                    Layout.fillWidth: true; Layout.minimumWidth: 80
+                    text: backend.ytDlpPath || backend.resolvedYtDlpPath
+                    ToolTip.visible: hovered && text.length>0
+                    ToolTip.text: text
                     Layout.preferredHeight: 40
                     placeholderText: qsTranslate("UI","Автоматический поиск")
                     placeholderTextColor: window.disabledInk
                     color: window.ink; font.pixelSize: 13
                     background: Rectangle { radius: 9; color: window.field; border.color: window.stroke }
-                    onEditingFinished: backend.ytDlpPath=text
+                    onEditingFinished: {
+                        if (text !== (backend.ytDlpPath || backend.resolvedYtDlpPath)) backend.ytDlpPath=text
+                        text=Qt.binding(() => backend.ytDlpPath || backend.resolvedYtDlpPath)
+                    }
+                }
+                DialogButton {
+                    id: browseYt
+                    Layout.preferredHeight: 40
+                    Layout.preferredWidth: 42
+                    enabled: !installer.busy
+                    Accessible.name: qsTranslate("UI","Выбрать yt-dlp")
+                    ToolTip.visible: hovered
+                    ToolTip.text: Accessible.name
+                    contentItem: Item {
+                        FolderIcon { anchors.centerIn: parent; tint: window.secondary }
+                    }
+                    onClicked: backend.chooseYtDlp()
                 }
                 Button {
                     id: installYtButton
@@ -1421,6 +1617,17 @@ ApplicationWindow {
                     background: Rectangle { radius: 9; color: installYtButton.enabled ? window.primary : window.inset }
                     onClicked: installer.installYtDlp()
                 }
+            }
+            DialogButton {
+                id: selectDownloadedYt
+                readonly property string file: settingsPopup.visible ? backend.downloadedX86Path() : ""
+                visible: file.length>0 && backend.resolvedYtDlpPath.toLowerCase() !== file.toLowerCase()
+                enabled: !installer.busy && !backend.analyzing && !backend.channelScanning
+                text: qsTranslate("UI","Выбрать yt-dlp_x86.exe из папки «Загрузки»")
+                font.pixelSize: 12
+                ToolTip.visible: hovered
+                ToolTip.text: file
+                onClicked: backend.ytDlpPath=file
             }
             Label { text: backend.resolvedFFmpegPath ? qsTranslate("UI","FFmpeg + ffprobe · уже доступны") : qsTranslate("UI","FFmpeg + ffprobe · не найдены"); color: window.muted }
             RowLayout {

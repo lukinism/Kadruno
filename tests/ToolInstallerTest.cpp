@@ -35,6 +35,7 @@ private slots:
         qInfo()<<i.appRelease()<<i.appState();
         QVERIFY(i.appState()=="current" || i.appState()=="update");
     }
+    void x86Release();
     void updateStates();
     void networkUpdates();
     void parsesYtChecksum();
@@ -45,6 +46,21 @@ private slots:
     void networkYtDlp();
     void networkFFmpeg();
 };
+
+void ToolInstallerTest::x86Release() {
+    ToolInstaller i;
+    QCOMPARE(i.ytAsset("C:/Test/yt-dlp_X86.exe"),QString("yt-dlp_x86.exe"));
+    QCOMPARE(i.ytAsset(""),QString("yt-dlp.exe"));
+    i.m_yt.path=i.toolRoot()+"/yt-dlp-aaaaaaaaaaaaaaaa/yt-dlp_x86.exe";
+    const QByteArray hash(64,'a');
+    const QByteArray release=R"({"assets":[{"name":"yt-dlp.exe","digest":"sha256:)" + QByteArray(64,'b')
+        + R"("},{"name":"yt-dlp_x86.exe","digest":"sha256:)" + hash + R"("}]})";
+    i.compareRelease(i.m_yt,release);
+    QCOMPARE(i.ytState(),QString("current"));
+    QCOMPARE(i.ytRelease(),QString("sha256:")+hash);
+    i.compareRelease(i.m_yt,"{}");
+    QCOMPARE(i.ytState(),QString("unknown"));
+}
 
 void ToolInstallerTest::updateStates() {
     ToolInstaller i;

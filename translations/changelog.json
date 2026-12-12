@@ -1,0 +1,46 @@
+[
+  {
+    "icon": "link",
+    "ru": {
+      "title": "Браузер для ссылок",
+      "text": "В настройках можно выбрать один из установленных браузеров. По умолчанию ссылки открываются в системном."
+    },
+    "en": {
+      "title": "Choose a browser",
+      "text": "Choose an installed browser in Settings or keep opening links in your system default."
+    }
+  },
+  {
+    "icon": "download",
+    "ru": {
+      "title": "Выбор версии yt-dlp",
+      "text": "Выберите yt-dlp_x86.exe из «Загрузок» или укажите свой файл. Версия появится в настройках."
+    },
+    "en": {
+      "title": "Choose your yt-dlp build",
+      "text": "Select yt-dlp_x86.exe from Downloads or choose another file. You’ll see its version in Settings."
+    }
+  },
+  {
+    "icon": "monitor",
+    "ru": {
+      "title": "Переключение языка",
+      "text": "Исправили выбор языка мышью. Интерфейс меняется сразу, а выбранные дорожка и битрейт сохраняются."
+    },
+    "en": {
+      "title": "Switch languages instantly",
+      "text": "Selecting a language with the mouse now works immediately and keeps your audio track and bitrate selections."
+    }
+  },
+  {
+    "icon": "music",
+    "ru": {
+      "title": "Аудиодорожки и форматы",
+      "text": "Дорожки на языке системы идут первыми. В списках теперь видны названия кодеков и типы озвучки."
+    },
+    "en": {
+      "title": "Audio tracks and formats",
+      "text": "Tracks in your system language appear first. The lists show readable codec names and audio track types."
+    }
+  }
+]

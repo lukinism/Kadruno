@@ -1,5 +1,6 @@
 #pragma once
 #include <QTranslator>
+#include <QMap>
 #include <QObject>
 #include <QProcess>
 #include <QJsonObject>
@@ -9,6 +10,7 @@
 
 class MediaBackend final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantList changelog READ changelog CONSTANT)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QString uiLanguage READ uiLanguage NOTIFY languageChanged)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY darkThemeChanged)
@@ -16,6 +18,9 @@ class MediaBackend final : public QObject {
     Q_PROPERTY(bool channelScanning READ channelScanning NOTIFY channelChanged)
     Q_PROPERTY(QString channelStatus READ channelStatus NOTIFY channelChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QString browser READ browser WRITE setBrowser NOTIFY browserChanged)
+    Q_PROPERTY(QStringList browsers READ browsers NOTIFY browsersChanged)
+    Q_PROPERTY(QString browserUrl READ browserUrl NOTIFY errorChanged)
     Q_PROPERTY(QVariantMap video READ video NOTIFY videoChanged)
     Q_PROPERTY(QVariantList videoFormats READ videoFormats NOTIFY videoChanged)
     Q_PROPERTY(QVariantList audioFormats READ audioFormats NOTIFY videoChanged)
@@ -51,6 +56,9 @@ public:
     void setDownloadFolder(const QString &folder);
     void setYtDlpPath(const QString &path);
     void setFfmpegPath(const QString &path);
+    QVariantList changelog() const;
+    Q_INVOKABLE bool changelogPending() const;
+    Q_INVOKABLE void markChangelogShown();
     Q_INVOKABLE void analyze(const QString &url);
     Q_INVOKABLE void scanChannel(const QString &url,int targetHeight);
     Q_INVOKABLE void cancelChannel();
@@ -65,12 +73,22 @@ public:
     Q_INVOKABLE QStringList historyFiles(bool includePaused) const;
     Q_INVOKABLE void clearHistory(bool includePaused=false,const QStringList &approvedFiles={});
     Q_INVOKABLE QString chooseFolder();
+    Q_INVOKABLE void chooseYtDlp();
+    Q_INVOKABLE QString downloadedX86Path() const;
+    QString browser() const { return m_browser; }
+    QStringList browsers() const { return m_browsers.keys(); }
+    void setBrowser(const QString &id);
+    Q_INVOKABLE void refreshBrowsers();
+    Q_INVOKABLE bool openInBrowser(const QString &url);
+    QString browserUrl() const { return m_browserUrl; }
     Q_INVOKABLE QString pasteUrl() const;
     Q_INVOKABLE QString importUrls();
     Q_INVOKABLE QString useExistingFFmpeg();
     Q_INVOKABLE void enqueueUrl(const QString &url);
 signals:
     void languageChanged();
+    void browsersChanged();
+    void browserChanged();
     void darkThemeChanged();
     void analyzingChanged();
     void channelChanged();
@@ -83,13 +101,16 @@ private:
     QTranslator m_english;
     QString m_language, m_uiLanguage;
     bool validUrl(const QString &url) const;
-    void setError(const QString &message);
+    void setError(const QString &message,const QString &browserUrl={});
+    QString m_browserUrl,m_browser;
+    QMap<QString,QString> m_browsers;
     void startNext();
     bool saveTask(int index);
     bool appendTasks(const QVariantList &tasks);
     QVariantMap urlTask(const QString &url) const;
     int importStream(QIODevice &input);
     friend class MediaBackendTest;
+    static QString changelogKey();
     void loadTasks();
     void updateTask(int index,const QVariantMap &changes);
     int taskIndex(const QString &id) const;

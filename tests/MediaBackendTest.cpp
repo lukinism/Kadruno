@@ -2,6 +2,7 @@
 #include "ToolInstaller.hpp"
 #include <QtTest>
 #include <QApplication>
+#include <QDesktopServices>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -16,6 +17,8 @@ class MediaBackendTest : public QObject {
     Q_OBJECT
     QTemporaryDir temp;
     QString dbPath;
+    QUrl openedUrl;
+    Q_INVOKABLE void captureLink(const QUrl &url) { openedUrl=url; }
 private slots:
     void initTestCase() {
         QVERIFY(temp.isValid());
@@ -27,8 +30,11 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
+        QCoreApplication::setApplicationVersion("0.3.0");
         QSettings settings;
+        settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
+        settings.remove("browser");
         settings.setValue("queuePaused",true);
         settings.setValue("downloadFolder",temp.path());
         settings.setValue("ytDlpPath",QCoreApplication::applicationFilePath());
@@ -37,8 +43,66 @@ private slots:
         QVERIFY(QFile::remove(dbPath+"/kadruno.sqlite"));
         QDir().rmdir(dbPath);
     }
+    void changelogOnFirstRun() {
+        QSettings settings;
+        settings.remove("changelog");
+        settings.setValue("changelog/0.3.0/previous",true);
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        for (const bool first : {true,false}) {
+            MediaBackend backend;
+            QCOMPARE(backend.changelogPending(),first);
+            QVERIFY(!backend.changelog().isEmpty());
+            for (const auto &item : backend.changelog()) {
+                for (const auto lang : {"ru","en"}) {
+                    const auto entry=item.toMap().value(lang).toMap();
+                    QVERIFY(!entry.value("title").toString().isEmpty());
+                    QVERIFY(!entry.value("text").toString().isEmpty());
+                }
+            }
+            backend.setLanguage(first ? "ru" : "en");
+            backend.setDarkTheme(first);
+            ToolInstaller installer;
+            QQmlApplicationEngine engine;
+            engine.rootContext()->setContextProperty("backend",&backend);
+            engine.rootContext()->setContextProperty("installer",&installer);
+            engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+            QVERIFY(!engine.rootObjects().isEmpty());
+            auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            QVERIFY(win && QTest::qWaitForWindowExposed(win));
+            auto context=qmlContext(win);
+            auto notes=context->objectForName("changelogPopup");
+            auto title=context->objectForName("changelogTitle");
+            auto closeButton=context->objectForName("dismissChangelog");
+            auto popup=context->objectForName("settingsPopup");
+            auto reopen=context->objectForName("changelogButton");
+            QVERIFY(notes && title && closeButton && popup && reopen);
+            if (!first) {
+                QCoreApplication::processEvents();
+                QVERIFY(!notes->property("visible").toBool());
+                QVERIFY(QMetaObject::invokeMethod(popup,"open"));
+                QTRY_VERIFY(popup->property("visible").toBool());
+                QVERIFY(QMetaObject::invokeMethod(reopen,"clicked"));
+            }
+            QTRY_VERIFY(notes->property("opened").toBool());
+            QVERIFY(!backend.changelogPending());
+            QCOMPARE(title->property("text").toString(),first ? QStringLiteral("Что нового") : QStringLiteral("What’s new"));
+            if (!previews.isEmpty()) {
+                QTest::qWait(250);
+                QVERIFY(win->grabWindow().save(previews+(first?"/notes-ru.png":"/notes-en.png")));
+            }
+            if (first) QVERIFY(QMetaObject::invokeMethod(closeButton,"clicked"));
+            else QTest::keyClick(win,Qt::Key_Escape);
+            QTRY_VERIFY(!notes->property("visible").toBool());
+            if (!first) {
+                QVERIFY(popup->property("visible").toBool());
+                QCoreApplication::setApplicationVersion("0.3.1");
+                QVERIFY(backend.changelogPending());
+            }
+        }
+    }
     void applicationUpdateToast() {
         QCoreApplication::setApplicationVersion("0.1.0");
+        QSettings().setValue(MediaBackend::changelogKey(),true);
         MediaBackend backend;
         ToolInstaller installer;
         QQmlApplicationEngine engine;
@@ -323,6 +387,88 @@ private slots:
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(),0);
     }
+    void selectedDownloader() {
+        const auto dir=temp.filePath("custom tool");
+        QVERIFY(QDir().mkpath(dir));
+        const auto x86=dir+"/yt-dlp_x86.exe";
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(),x86));
+        {
+            MediaBackend backend;
+            backend.setYtDlpPath('"'+QDir::toNativeSeparators(x86)+'"');
+            QCOMPARE(backend.resolvedYtDlpPath(),x86);
+            ToolInstaller installer;
+            installer.m_yt.path=x86;
+            installer.probeYtVersion();
+            QTRY_COMPARE(installer.ytVersion(),QString("2026.01.01"));
+            backend.analyze("https://example.org/a");
+            QTRY_VERIFY(!backend.analyzing());
+            QCOMPARE(backend.m_analysis.program(),x86);
+            QVERIFY(!backend.videoFormats().isEmpty());
+            backend.scanChannel("https://www.youtube.com/@example",720);
+            QCOMPARE(backend.m_channel.program(),x86);
+            QTRY_VERIFY(!backend.channelScanning());
+            backend.enqueueUrl("https://example.org/test");
+            backend.resumeAll();
+            QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
+            QCOMPARE(backend.m_download.program(),x86);
+            backend.stopAll();
+        }
+        {
+            MediaBackend backend;
+            QCOMPARE(backend.resolvedYtDlpPath(),x86);
+            backend.setYtDlpPath(dir+"/missing.exe");
+            QVERIFY(backend.resolvedYtDlpPath().isEmpty());
+            backend.analyze("https://example.org/a");
+            QVERIFY(!backend.analyzing());
+            QVERIFY(!backend.error().isEmpty());
+        }
+    }
+    void browserFallback() {
+        QSettings().setValue("browser","missing-browser");
+        MediaBackend backend;
+        QCOMPARE(backend.browser(),QString("system"));
+        QCOMPARE(QSettings().value("browser").toString(),QString("system"));
+        backend.m_browsers.clear();
+        backend.setBrowser("firefox");
+        QCOMPARE(backend.browser(),QString("system"));
+        backend.m_browsers.insert("firefox",temp.filePath("removed/firefox.exe"));
+        backend.setBrowser("firefox");
+        QCOMPARE(QSettings().value("browser").toString(),QString("firefox"));
+        const QString url="https://example.org/video?a=1&b=2";
+        QDesktopServices::setUrlHandler("https",this,"captureLink");
+        const auto opened=backend.openInBrowser(url);
+        QDesktopServices::unsetUrlHandler("https");
+        QVERIFY(opened);
+        QCOMPARE(openedUrl,QUrl(url));
+        QCOMPARE(backend.browser(),QString("system"));
+        QCOMPARE(QSettings().value("browser").toString(),QString("system"));
+    }
+    void loginMessage() {
+        MediaBackend backend;
+        const QString link="https://example.org/signin";
+        backend.analyze(link);
+        QTRY_VERIFY(!backend.analyzing());
+        QCOMPARE(backend.browserUrl(),link);
+        QVERIFY(backend.error().contains(QStringLiteral("требует входа")));
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto context=qmlContext(engine.rootObjects().first());
+        auto input=context->objectForName("urlInput");
+        auto browserButton=context->objectForName("browserButton");
+        QVERIFY(input && browserButton);
+        input->setProperty("text",link);
+        QTRY_VERIFY(browserButton->property("visible").toBool());
+        input->setProperty("text","https://example.org/b");
+        QVERIFY(!browserButton->property("visible").toBool());
+        QVERIFY(!backend.openInBrowser("file:///C:/test"));
+        backend.analyze("https://example.org/a");
+        QTRY_VERIFY(!backend.analyzing());
+        QVERIFY(backend.browserUrl().isEmpty());
+    }
     void languageMouseSelection() {
         MediaBackend backend;
         ToolInstaller installer;
@@ -347,6 +493,31 @@ private slots:
         };
         click(settings);
         QTRY_VERIFY(combo->isVisible());
+        auto browsers=qobject_cast<QQuickItem *>(context->objectForName("browserChoice"));
+        QVERIFY(browsers);
+        QTRY_COMPARE(browsers->property("count").toInt(),int(backend.browsers().size()+1));
+        QCOMPARE(browsers->property("currentValue").toString(),QString("system"));
+        click(browsers);
+        auto browserPopup=browsers->property("popup").value<QObject *>();
+        QVERIFY(browserPopup);
+        QTRY_VERIFY(browserPopup->property("visible").toBool());
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            QTest::qWait(250);
+            QVERIFY(window->grabWindow().save(previews+"/browsers.png"));
+        }
+        auto options=browserPopup->property("contentItem").value<QQuickItem *>();
+        QVERIFY(options);
+        QQuickItem *option=nullptr;
+        const int chosen=backend.browsers().isEmpty() ? 0 : 1;
+        QTRY_VERIFY(QMetaObject::invokeMethod(options,"itemAtIndex",Q_RETURN_ARG(QQuickItem *,option),Q_ARG(int,chosen)) && option);
+        click(option);
+        QTRY_VERIFY(!browserPopup->property("visible").toBool());
+        const QString selected=backend.browser();
+        if (chosen) {
+            QVERIFY(backend.browsers().contains(selected));
+            QCOMPARE(QSettings().value("browser").toString(),selected);
+        }
         auto popup=combo->property("popup").value<QObject *>();
         QVERIFY(popup);
         auto list=popup->property("contentItem").value<QQuickItem *>();
@@ -361,6 +532,8 @@ private slots:
             QTRY_VERIFY(!popup->property("visible").toBool());
             const QString choice=index==2 ? "en" : index==1 ? "ru" : "auto";
             QCOMPARE(backend.language(),choice);
+            QTRY_COMPARE(browsers->property("currentValue").toString(),selected);
+            QCOMPARE(backend.browser(),selected);
             if (choice!="auto") QCOMPARE(backend.uiLanguage(),choice);
             QCOMPARE(combo->property("currentValue").toString(),choice);
             QCOMPARE(QSettings().value("language").toString(),choice);
@@ -568,6 +741,14 @@ int main(int argc,char **argv) {
             QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR")+"/Fonts/"+file);
     }
 #endif
+    if (app.arguments().contains("--version")) {
+        puts("2026.01.01");
+        return 0;
+    }
+    if (app.arguments().last()=="https://example.org/signin") {
+        fputs("ERROR: Sign in to confirm your age",stderr);
+        return 1;
+    }
     if (app.arguments().contains("--dump-single-json")) {
         puts(R"({"duration":100,"formats":[
             {"format_id":"vLow","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":2000},

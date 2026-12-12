@@ -14,7 +14,7 @@
 
 namespace {
 constexpr auto ytChecksumUrl="https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
-constexpr auto ytBinaryUrl="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+constexpr auto ytBinaryBase="https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
 constexpr auto ffChecksumUrl="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256";
 constexpr auto ffArchiveUrl="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip";
 constexpr auto ffArchiveName="ffmpeg-master-latest-win64-lgpl-shared.zip";
@@ -49,6 +49,10 @@ bool ToolInstaller::trustedUrl(const QUrl &url) const {
     const auto host=url.host().toLower();
     return host=="github.com" || host.endsWith(".githubusercontent.com");
 }
+QString ToolInstaller::ytAsset(const QString &path) {
+    return QFileInfo(path).fileName().compare("yt-dlp_x86.exe",Qt::CaseInsensitive)==0
+        ? QStringLiteral("yt-dlp_x86.exe") : QStringLiteral("yt-dlp.exe");
+}
 void ToolInstaller::installYtDlp() {begin(Tool::YtDlp);}
 void ToolInstaller::installFFmpeg() {begin(Tool::FFmpeg);}
 void ToolInstaller::begin(Tool tool) {
@@ -56,6 +60,7 @@ void ToolInstaller::begin(Tool tool) {
     if (!QDir().mkpath(toolRoot())) {setStatus(QCoreApplication::translate("UI","Не удалось создать папку инструментов."));return;}
     m_temp=std::make_unique<QTemporaryDir>(toolRoot()+"/incoming-XXXXXX");
     if (!m_temp->isValid()) {m_temp.reset();setStatus(QCoreApplication::translate("UI","Не удалось создать временную папку."));return;}
+    m_ytAsset=ytAsset(m_yt.path);
     m_tool=tool;m_progress=0;m_expectedHash.clear();m_checksumData.clear();m_listing.clear();
     setStatus(QCoreApplication::translate("UI","Получение контрольной суммы…"));
     request(QUrl(tool==Tool::YtDlp?ytChecksumUrl:ffChecksumUrl),Phase::Checksum);
@@ -72,7 +77,7 @@ void ToolInstaller::request(const QUrl &url,Phase phase) {
     m_idleTimer.start();
     QNetworkReply *const reply=m_reply;
     if (phase==Phase::Payload) {
-        m_archivePath=m_temp->path()+"/"+(m_tool==Tool::YtDlp?"yt-dlp.exe":ffArchiveName);
+        m_archivePath=m_temp->path()+"/"+(m_tool==Tool::YtDlp?m_ytAsset:QString::fromLatin1(ffArchiveName));
         m_file=std::make_unique<QFile>(m_archivePath);
         if (!m_file->open(QIODevice::WriteOnly)) {fail(QCoreApplication::translate("UI","Не удалось записать загружаемый файл."));return;}
         m_hash.reset();
@@ -162,10 +167,10 @@ void ToolInstaller::replyFinished() {
     if (m_phase==Phase::Checksum) {
         m_checksumData+=tail;
         if (m_checksumData.size()>1024*1024) {fail(QCoreApplication::translate("UI","Файл контрольных сумм слишком большой."));return;}
-        m_expectedHash=checksumFor(m_checksumData,m_tool==Tool::YtDlp?QByteArray("yt-dlp.exe"):QByteArray(ffArchiveName));
+        m_expectedHash=checksumFor(m_checksumData,m_tool==Tool::YtDlp?m_ytAsset.toLatin1():QByteArray(ffArchiveName));
         if (m_expectedHash.isEmpty()) {fail(QCoreApplication::translate("UI","Контрольная сумма для нужного файла не найдена."));return;}
         m_progress=0;setStatus(QCoreApplication::translate("UI","Загрузка %1…").arg(m_tool==Tool::YtDlp?"yt-dlp":"FFmpeg"));
-        request(QUrl(m_tool==Tool::YtDlp?ytBinaryUrl:ffArchiveUrl),Phase::Payload);
+        request(QUrl(m_tool==Tool::YtDlp?QString::fromLatin1(ytBinaryBase)+m_ytAsset:QString::fromLatin1(ffArchiveUrl)),Phase::Payload);
         return;
     }
     if (m_phase==Phase::Payload && m_file) {
@@ -185,7 +190,7 @@ void ToolInstaller::installPayload() {
         QFile f(m_archivePath);
         if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ") {fail(QCoreApplication::translate("UI","Загруженный yt-dlp.exe не является Windows-программой."));return;}
         f.close();
-        complete(m_temp->path()+"/yt-dlp.exe");
+        complete(m_archivePath);
         return;
     }
     const QString tar=QStandardPaths::findExecutable("tar.exe");
@@ -233,7 +238,7 @@ void ToolInstaller::processFinished(int exitCode,QProcess::ExitStatus exitStatus
 void ToolInstaller::complete(const QString &path) {
     const QString hash=QString::fromLatin1(m_expectedHash.left(16));
     const QString dir=toolRoot()+"/"+(m_tool==Tool::YtDlp?"yt-dlp-":"ffmpeg-")+hash;
-    const QString relative=m_tool==Tool::YtDlp?"/yt-dlp.exe":"/bin/ffmpeg.exe";
+    const QString relative=m_tool==Tool::YtDlp?"/"+m_ytAsset:QStringLiteral("/bin/ffmpeg.exe");
     const bool existingValid=QFileInfo::exists(dir+relative) &&
         (m_tool==Tool::YtDlp || QFileInfo::exists(dir+"/bin/ffprobe.exe"));
     if (existingValid) {
@@ -253,6 +258,7 @@ void ToolInstaller::complete(const QString &path) {
     auto &item=toolName=="yt-dlp" ? m_yt : m_ff;
     ++item.generation;
     item.path=dir+relative;
+    if (&item==&m_yt) probeYtVersion();
     publish(item,"current");
     emit installed(toolName,dir+relative);
 }
@@ -294,8 +300,38 @@ void ToolInstaller::checkUpdates() {
         if (item->state!="checking") check(*item);
 }
 
+void ToolInstaller::probeYtVersion() {
+    m_ytLatest.clear();
+    m_ytVersion.clear();
+    m_ytProbing=false;
+    emit updatesChanged();
+    if (QFileInfo(m_yt.path).fileName().compare(ytAsset(m_yt.path),Qt::CaseInsensitive)!=0) return;
+    m_ytProbing=true;
+    auto process=new QProcess(this);
+    const int generation=m_yt.generation;
+    auto finish=[this,process,generation](bool success) {
+        process->deleteLater();
+        if (m_yt.generation!=generation) return;
+        m_ytProbing=false;
+        const auto output=QString::fromUtf8(process->readAllStandardOutput()).trimmed();
+        if (success && QRegularExpression("^[0-9][0-9A-Za-z._+-]{0,49}$").match(output).hasMatch())
+            m_ytVersion=output;
+        emit updatesChanged();
+        if (!m_ytLatest.isEmpty()) publish(m_yt,compareVersion(true,m_ytVersion,m_ytLatest));
+    };
+    connect(process,&QProcess::finished,this,[finish](int code,QProcess::ExitStatus status){
+        finish(code==0 && status==QProcess::NormalExit);
+    });
+    connect(process,&QProcess::errorOccurred,this,[finish](QProcess::ProcessError error){
+        if (error==QProcess::FailedToStart) finish(false);
+    });
+    QTimer::singleShot(15000,process,&QProcess::kill);
+    process->start(m_yt.path,{"--ignore-config","--version"});
+}
+
 void ToolInstaller::check(Update &item) {
     const int generation=++item.generation;
+    if (&item==&m_yt) probeYtVersion();
     const bool app=&item==&m_app;
     if (!app && item.path.isEmpty()) {publish(item,{});return;}
     publish(item,"checking");
@@ -361,7 +397,7 @@ void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
         else compareAppTag(release.value("tag_name").toString());
         return;
     }
-    const QString assetName=yt ? "yt-dlp.exe" : ffArchiveName;
+    const QString assetName=yt ? ytAsset(item.path) : QString::fromLatin1(ffArchiveName);
     QString digest,version;
     for (const auto &entry:release.value("assets").toArray()) {
         const auto asset=entry.toObject();
@@ -375,24 +411,29 @@ void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
     item.release=digest;
     // Managed directories use the first 16 hex characters of the downloaded payload hash.
     const QString prefix=toolRoot()+(yt ? "/yt-dlp-" : "/ffmpeg-");
-    const QString suffix=yt ? "/yt-dlp.exe" : "/bin/ffmpeg.exe";
+    const QString suffix=yt ? "/"+assetName : QStringLiteral("/bin/ffmpeg.exe");
     const QString path=QDir::fromNativeSeparators(item.path);
     if (path.startsWith(prefix,Qt::CaseInsensitive) && path.endsWith(suffix,Qt::CaseInsensitive)
             && path.size()==prefix.size()+16+suffix.size()) {
         publish(item,path.mid(prefix.size(),16)==digest.mid(7,16) ? "current" : "update");
         return;
     }
+    if (yt) {
+        m_ytLatest=version;
+        if (version.isEmpty() || !m_ytProbing) publish(item,compareVersion(true,m_ytVersion,version));
+        return;
+    }
     // External builds have no installer receipt. Only query the known tool names.
-    if (QFileInfo(path).fileName().compare(yt?"yt-dlp.exe":"ffmpeg.exe",Qt::CaseInsensitive)!=0) {
+    if (QFileInfo(path).fileName().compare("ffmpeg.exe",Qt::CaseInsensitive)!=0) {
         publish(item,"unknown");
         return;
     }
     auto process=new QProcess(this);
     const int generation=item.generation;
-    auto finish=[this,&item,process,generation,yt,version](bool success) {
+    auto finish=[this,&item,process,generation,version](bool success) {
         process->deleteLater();
         if (item.generation!=generation) return;
-        publish(item,success ? compareVersion(yt,QString::fromUtf8(process->readAllStandardOutput()),version)
+        publish(item,success ? compareVersion(false,QString::fromUtf8(process->readAllStandardOutput()),version)
                              : QStringLiteral("unknown"));
     };
     connect(process,&QProcess::finished,this,[finish](int code,QProcess::ExitStatus status){
@@ -402,7 +443,7 @@ void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
         if (error==QProcess::FailedToStart) finish(false);
     });
     QTimer::singleShot(15000,process,&QProcess::kill);
-    process->start(path,yt ? QStringList{"--ignore-config","--version"} : QStringList{"-version"});
+    process->start(path,QStringList{"-version"});
 }
 
 QString ToolInstaller::compareVersion(bool yt,const QString &output,const QString &latest) {

@@ -779,5 +779,49 @@
         <source>Частота</source>
         <translation>Frame rate</translation>
     </message>
+    <message>
+        <source>Сайт требует входа или подтверждения. Проверьте доступ к ссылке в браузере.</source>
+        <translation>The site requires sign-in or verification. Check access in your browser.</translation>
+    </message>
+    <message>
+        <source>Открыть в браузере</source>
+        <translation>Open in browser</translation>
+    </message>
+    <message>
+        <source>Не удалось открыть ссылку. Проверьте браузер по умолчанию.</source>
+        <translation>Could not open the link. Check your default browser.</translation>
+    </message>
+    <message>
+        <source>Выбран другой yt-dlp. Повторите анализ ссылки.</source>
+        <translation>The yt-dlp executable has changed. Analyze the link again.</translation>
+    </message>
+    <message>
+        <source>Выбрать yt-dlp</source>
+        <translation>Choose yt-dlp</translation>
+    </message>
+    <message>
+        <source>Выбрать yt-dlp_x86.exe из папки «Загрузки»</source>
+        <translation>Use yt-dlp_x86.exe from Downloads</translation>
+    </message>
+    <message>
+        <source>Браузер</source>
+        <translation>Browser</translation>
+    </message>
+    <message>
+        <source>Яндекс Браузер</source>
+        <translation>Yandex Browser</translation>
+    </message>
+    <message>
+        <source>По умолчанию</source>
+        <translation>System default</translation>
+    </message>
+    <message>
+        <source>Что нового</source>
+        <translation>What’s new</translation>
+    </message>
+    <message>
+        <source>Понятно</source>
+        <translation>Got it</translation>
+    </message>
 </context>
 </TS>

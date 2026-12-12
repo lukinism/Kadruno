@@ -23,8 +23,11 @@
 
 ## What’s new in 0.3.0
 
-**Fixed language selection with the mouse.** If you already have 0.3.0, download the ZIP again. The version number is unchanged, so the app will not show an update notification.
+If you already have 0.3.0, download the ZIP again. The version number is unchanged, so the app will not show an update notification.
 
+- **What’s new.** The changelog opens once on the first launch of this build. You can reopen it offline from **Settings → What’s new**.
+- **Browser for links.** Choose an installed browser or use the system default. This setting does not sign yt-dlp into a website.
+- **Choose a yt-dlp build.** You can see the file name and version in Settings. Select `yt-dlp_x86.exe` from Downloads to use it for analysis, channels and downloads.
 - **Launch from the top level.** The refreshed ZIP places `Kadruno.exe` in the root and keeps DLLs in `bin`.
 - **English and Russian.** Choose **Settings → Interface language**. The system default selects Russian on Russian-language systems and English elsewhere. You can switch without restarting or losing your bitrate selections.
 - **Audio tracks.** When you analyze a video, tracks matching your system language appear first regardless of the interface language. You can select another track manually.
@@ -56,6 +59,8 @@ The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/
 Downloads run one at a time. Kadruno stores the queue and history locally in SQLite. The sun and moon switch changes the theme and remembers your preference.
 
 ## Tips and troubleshooting
+
+**Settings → Browser** controls where Kadruno opens release links and videos that require sign-in. The list includes the system default and detected installations of Chrome, Firefox, Edge, Opera, Brave, Yandex Browser and Vivaldi. If the selected browser is removed, Kadruno uses the system default. This setting does not sign yt-dlp into a website.
 
 - **Missing audio track.** The **Prefer original Russian audio** option requires a track marked as both Russian and original by the source. Uncheck it to select a track manually.
 - **Format unavailable.** If the source changes a stream ID, analyze the URL again. File sizes shown before downloading are estimates.
