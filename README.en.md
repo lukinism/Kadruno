@@ -6,11 +6,11 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip">⬇ Download for Windows x64 · v0.1.0</a></strong><br>
-  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.1.0">Release notes</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip.sha256">SHA-256</a> · <a href="LICENSE">MIT</a>
+  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.2.0/Kadruno-0.2.0-win-x64.zip">⬇ Download for Windows x64 · v0.2.0</a></strong><br>
+  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.2.0">Release notes</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.2.0/Kadruno-0.2.0-win-x64.zip.sha256">SHA-256</a> · <a href="LICENSE">MIT</a>
 </p>
 
-**Kadruno** downloads individual videos and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the resolution, frame rate, codec and audio track before downloading. When video and audio come as separate streams, [FFmpeg](https://ffmpeg.org/) merges them into one file.
+**Kadruno** downloads individual videos and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the resolution, frame rate, codec, audio track and bitrate before downloading. The estimated file size changes as you adjust your selection. When video and audio come as separate streams, [FFmpeg](https://ffmpeg.org/) merges them into one file.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
@@ -19,13 +19,22 @@
 
 [Light theme](docs/screenshots/light.png) · [Dark theme](docs/screenshots/dark.png)
 
+## What’s new in 0.2.0
+
+- **Video and audio bitrates.** Analyze an individual video and choose from the available streams. **Авто** (Auto) selects the highest known bitrate for the chosen format and track. Embedded audio has a fixed bitrate for each video stream.
+- **Size estimates.** The estimate next to the destination folder includes both streams. If metadata is incomplete, Kadruno shows **Размер неизвестен** (Size unknown).
+- **Download progress.** The bar now fills in proportion to the displayed percentage.
+- **Kadruno release notifications.** Click the notification in the lower right to open a new stable release on GitHub. You can also check manually in settings.
+
+**Upgrading from 0.1.0.** Close Kadruno, extract the new archive into a separate folder and run `bin/Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
+
 ## Getting started
 
 The interface is currently in Russian. The labels below match the buttons in the app.
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.1.0/Kadruno-0.1.0-win-x64.zip), extract the entire ZIP and run `bin/Kadruno.exe`. Keep the `plugins`, `qml` and `translations` folders alongside `bin`.
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.2.0/Kadruno-0.2.0-win-x64.zip), extract the entire ZIP and run `bin/Kadruno.exe`. Keep the `plugins`, `qml` and `translations` folders alongside `bin`.
 2. Open settings with ⚙. Install **yt-dlp** and **FFmpeg**, or enter the paths to existing installations. Keep `ffprobe.exe` next to `ffmpeg.exe`.
-3. Paste a URL and click **Анализировать** (Analyze). Select a resolution, FPS, format, audio track and destination folder. Click **Скачать** (Download).
+3. Paste a URL and click **Анализировать** (Analyze). Select a resolution, FPS, format, audio track, bitrate and destination folder. Click **Скачать** (Download).
 
 **If Windows reports a missing MSVCP140.dll or VCRUNTIME140.dll**, run `bin/vc_redist.x64.exe` from the archive and reopen Kadruno.
 
@@ -47,7 +56,7 @@ Downloads run one at a time. Kadruno stores the queue and history locally in SQL
 
 - **Missing audio track.** The **Предпочитать русский оригинал** option requires a track marked as both Russian and original by the source. Uncheck it to select a track manually.
 - **Format unavailable.** If the source changes a stream ID, analyze the URL again. File sizes shown before downloading are estimates.
-- **Tool updates.** Kadruno checks GitHub releases at startup and every six hours. Click the notification to open settings and start an update. Kadruno verifies the SHA-256 checksum before installation. If an external build has no recognizable version, you can still update it manually.
+- **Updates.** Kadruno checks GitHub for new versions of the app, yt-dlp and FFmpeg at startup and every six hours. Click a tool update notification to open settings and start the download. Kadruno verifies the SHA-256 checksum before installation. If an external build has no recognizable version, you can still update it manually.
 - **Upgrading from MediaFlow.** Close the previous app. Kadruno opens the existing queue and settings if it has no profile of its own yet. Keep the existing tool directories in place.
 
 ## Building from source
