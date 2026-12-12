@@ -312,8 +312,10 @@ bool MediaBackend::validUrl(const QString &url) const {
 }
 QString MediaBackend::executable(const QString &configured,const QString &name) const {
     if (!configured.isEmpty() && QFileInfo(configured).isFile()) return configured;
-    const QString local=QCoreApplication::applicationDirPath()+"/tools/"+name;
-    if (QFileInfo(local).isFile()) return local;
+    for (const auto subdir : {"/tools/", "/bin/tools/"}) {
+        const QString local=QCoreApplication::applicationDirPath()+subdir+name;
+        if (QFileInfo(local).isFile()) return local;
+    }
     return QStandardPaths::findExecutable(name);
 }
 QString MediaBackend::resolvedYtDlpPath() const {return executable(m_ytDlp,"yt-dlp.exe");}
@@ -325,6 +327,7 @@ QString MediaBackend::useExistingFFmpeg() {
     QStringList candidates;
     if (!m_ffmpeg.isEmpty()) candidates << m_ffmpeg;
     candidates << QCoreApplication::applicationDirPath()+"/tools/ffmpeg.exe"
+               << QCoreApplication::applicationDirPath()+"/bin/tools/ffmpeg.exe"
                << QStandardPaths::findExecutable("ffmpeg.exe")
                << "C:/ffmpeg/bin/ffmpeg.exe"
                << "C:/Program Files/ffmpeg/bin/ffmpeg.exe";

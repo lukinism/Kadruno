@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$file = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\dist\bin\Kadruno.exe')).Path
+$file = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\dist\Kadruno.exe')).Path
 $certificate = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
     Where-Object { $_.Thumbprint -eq $Thumbprint -and $_.HasPrivateKey }
 if (!$certificate) { throw 'Code signing certificate with private key not found in CurrentUser\My.' }

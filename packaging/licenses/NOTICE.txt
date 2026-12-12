@@ -1,6 +1,6 @@
 Kadruno @VERSION@ for Windows x64
 Copyright (c) 2026 lukinism. See LICENSE at the root of this archive.
-Source: https://github.com/lukinism/Kadruno/tree/v@VERSION@
+Source: https://github.com/lukinism/Kadruno/tree/@SOURCE_REF@
 
 This distribution uses unmodified, dynamically linked Qt 6.8.3 libraries
 and plugins under the GNU Lesser General Public License version 3.

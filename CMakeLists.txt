@@ -21,6 +21,11 @@ target_compile_definitions(Kadruno PRIVATE
     KADRUNO_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 if(WIN32)
   target_sources(Kadruno PRIVATE src/Kadruno.rc)
+  target_link_options(Kadruno PRIVATE
+      "/MANIFESTDEPENDENCY:type='win32' name='bin' version='1.0.0.0'")
+  add_custom_command(TARGET Kadruno POST_BUILD
+      COMMAND ${CMAKE_COMMAND} "-DRUNTIME_ROOT=$<TARGET_FILE_DIR:Kadruno>" -DDEVELOPMENT=ON
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/runtime.cmake" VERBATIM)
   target_include_directories(Kadruno PRIVATE src)
 endif()
 qt_add_qml_module(Kadruno URI Kadruno VERSION 1.0
@@ -29,9 +34,13 @@ qt_add_qml_module(Kadruno URI Kadruno VERSION 1.0
 target_link_libraries(Kadruno PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets)
 set_target_properties(Kadruno PROPERTIES WIN32_EXECUTABLE TRUE)
 include(GNUInstallDirs)
-install(TARGETS Kadruno BUNDLE DESTINATION . RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS Kadruno BUNDLE DESTINATION . RUNTIME DESTINATION .)
 qt_generate_deploy_qml_app_script(TARGET Kadruno OUTPUT_SCRIPT deploy_script)
 install(SCRIPT ${deploy_script})
+if(WIN32)
+  install(FILES packaging/qt.conf DESTINATION .)
+  install(SCRIPT packaging/runtime.cmake)
+endif()
 include(CTest)
 if(BUILD_TESTING)
   qt_add_executable(media_backend_test tests/MediaBackendTest.cpp src/ToolInstaller.cpp ${MEDIA_BACKEND_SOURCES})

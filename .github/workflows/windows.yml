@@ -40,7 +40,7 @@ jobs:
       - name: Validate release tag and notes
         if: github.ref_type == 'tag'
         run: |
-          $version = (Get-Item dist/bin/Kadruno.exe).VersionInfo.ProductVersion
+          $version = (Get-Item dist/Kadruno.exe).VersionInfo.ProductVersion
           if ($env:GITHUB_REF_NAME -cne "v$version" -or !(Test-Path "docs/releases/v$version.md")) { throw 'Check tag, version and release notes' }
       - name: Upload only Kadruno.exe for signing
         id: unsigned
@@ -48,7 +48,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-kadruno
-          path: dist/bin/Kadruno.exe
+          path: dist/Kadruno.exe
           if-no-files-found: error
           retention-days: 1
       - name: Request approval from SignPath
@@ -69,11 +69,11 @@ jobs:
         run: |
           $signature = Get-AuthenticodeSignature signed/Kadruno.exe
           if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'Missing or invalid timestamped signature' }
-          Copy-Item signed/Kadruno.exe dist/bin/Kadruno.exe -Force
+          Copy-Item signed/Kadruno.exe dist/Kadruno.exe -Force
       - name: Package the runtime
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
-          ./tools/package-windows.ps1 -InstallDir dist -QtDir $env:QT_ROOT_DIR -VisualStudioDir $env:VSROOT -OutputDir output -Tag $tag
+          ./tools/package-windows.ps1 -InstallDir dist -QtDir $env:QT_ROOT_DIR -VisualStudioDir $env:VSROOT -OutputDir output -Tag $tag -SourceCommit $env:GITHUB_SHA
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-x64

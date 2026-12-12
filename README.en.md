@@ -23,16 +23,17 @@
 
 ## What’s new in 0.3.0
 
+- **Launch from the top level.** The refreshed ZIP places `Kadruno.exe` in the root and keeps DLLs in `bin`. If you already have 0.3.0, download the ZIP again to get the new layout. The version number is unchanged.
 - **English and Russian.** Choose **Settings → Interface language**. The system default selects Russian on Russian-language systems and English elsewhere. You can switch without restarting or losing your bitrate selections.
 - **Audio tracks.** When you analyze a video, tracks matching your system language appear first regardless of the interface language. You can select another track manually.
 - **Readable formats.** See labels such as 1080p · Full HD, H.264 and AAC. “Separate audio” means FFmpeg merges the selected track into the video.
 - **Resizable window.** Drag any edge or corner. Double-click the title bar to maximize or restore the window.
 
-**Upgrading from earlier versions.** Close Kadruno, extract the new archive into a separate folder and run `bin/Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
+**Upgrading from earlier versions.** Close Kadruno, extract the new archive into a separate folder and run `Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
 
 ## Getting started
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.3.0/Kadruno-0.3.0-win-x64.zip), extract the entire ZIP and run `bin/Kadruno.exe`. Keep the `plugins`, `qml` and `translations` folders alongside `bin`.
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.3.0/Kadruno-0.3.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
 2. Open settings with ⚙. Install **yt-dlp** and **FFmpeg**, or enter the paths to existing installations. Keep `ffprobe.exe` next to `ffmpeg.exe`.
 3. Paste a URL and click **Analyze**. Select a resolution, FPS, format, audio track, bitrate and destination folder. Click **Download**.
 
@@ -75,7 +76,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" 
 cmake --build build --config Release --parallel 4
 ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix "$PWD/dist"
-.\dist\bin\Kadruno.exe
+.\dist\Kadruno.exe
 ~~~
 
 Keep the `dist` directory structure intact when moving the app. If the QML scanner fails on a path containing non-ASCII characters, try a short path such as `C:\dev\Kadruno`.

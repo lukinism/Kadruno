@@ -6,9 +6,22 @@
 #include <QQuickStyle>
 #include "Profile.hpp"
 #include <QIcon>
+#include <QQmlComponent>
+#include <QSqlDatabase>
 
 int main(int argc,char *argv[]) {
     QApplication app(argc,argv);
+    if (app.arguments().contains("--check-install")) {
+        // Load the installed UI and SQLite driver without opening the user's profile.
+        QQuickStyle::setStyle("Basic");
+        QQmlApplicationEngine engine;
+        QQmlComponent ui(&engine);
+        ui.loadFromModule("Kadruno","Main");
+        if (!ui.isReady()) { qWarning() << ui.errors(); return 2; }
+        auto db=QSqlDatabase::addDatabase("QSQLITE");
+        db.setDatabaseName(":memory:");
+        return db.open() ? 0 : 3;
+    }
     Profile::initialize();
     QApplication::setApplicationDisplayName("Kadruno — Video & Audio Downloader");
     QApplication::setApplicationVersion(KADRUNO_VERSION);
