@@ -64,3 +64,7 @@ cookies*.txt
 *.mkv
 *.m4a
 *.mp3
+
+# macOS release artifacts
+/output/
+*.dmg

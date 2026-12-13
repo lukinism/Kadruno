@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(Kadruno VERSION 0.5.0 LANGUAGES CXX)
+if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+  # The managed macOS FFmpeg build requires macOS 14 or newer.
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS version")
+endif()
+project(Kadruno VERSION 0.6.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -33,6 +37,18 @@ qt_add_qml_module(Kadruno URI Kadruno VERSION 1.0
     RESOURCES qml/Kadruno.png)
 target_link_libraries(Kadruno PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Sql Qt6::Widgets)
 set_target_properties(Kadruno PROPERTIES WIN32_EXECUTABLE TRUE)
+if(APPLE)
+  set_target_properties(Kadruno PROPERTIES
+      MACOSX_BUNDLE TRUE
+      MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.lukinism.Kadruno"
+      MACOSX_BUNDLE_BUNDLE_NAME "Kadruno"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+      MACOSX_BUNDLE_ICON_FILE "Kadruno.icns")
+  target_sources(Kadruno PRIVATE packaging/macos/Kadruno.icns)
+  set_source_files_properties(packaging/macos/Kadruno.icns PROPERTIES
+      MACOSX_PACKAGE_LOCATION Resources)
+endif()
 include(GNUInstallDirs)
 install(TARGETS Kadruno BUNDLE DESTINATION . RUNTIME DESTINATION .)
 qt_generate_deploy_qml_app_script(TARGET Kadruno OUTPUT_SCRIPT deploy_script)

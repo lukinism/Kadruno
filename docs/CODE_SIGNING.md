@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Статус · Status.** Kadruno v0.5.0 распространяется без цифровой подписи. Интеграция SignPath отключена до одобрения и настройки. Kadruno v0.5.0 is unsigned. SignPath integration is disabled pending approval and configuration.
+**0.6.0** · Статус подписи Windows указан в описании выпуска. Приложения macOS имеют локальную подпись ad hoc без Developer ID и нотариализации Apple. See release notes for Windows signing status. Both Mac apps are ad hoc signed without Developer ID or notarization.
 
 ## Roles and controls
 

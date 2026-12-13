@@ -1,0 +1,51 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+    secrets: inherit
+  macos:
+    uses: ./.github/workflows/macos.yml
+  publish:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: '{windows-x64,macos-arm64,macos-x86_64}'
+          merge-multiple: true
+          path: output
+      - name: Verify and publish all platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ vars.SIGNPATH_ENABLED }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cp "docs/releases/$tag.md" notes.md
+          cd output
+          files=(Kadruno-"${tag#v}"-{win-x64.zip,macos-arm64.dmg,macos-x86_64.dmg})
+          unzip -tq "${files[0]}"
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          if [[ "$SIGNED" == true ]]; then
+            echo 'Windows · SignPath' >> ../notes.md
+          else
+            echo 'Windows · без цифровой подписи / unsigned' >> ../notes.md
+          fi
+          echo -e '\n### SHA-256\n' >> ../notes.md
+          sed 's/^/    /' SHA256SUMS.txt >> ../notes.md
+          gh release create "$tag" "${files[@]}" SHA256SUMS.txt --verify-tag --title "Kadruno $tag" --notes-file ../notes.md

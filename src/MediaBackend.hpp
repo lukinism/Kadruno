@@ -119,6 +119,7 @@ private:
     int taskIndex(const QString &id) const;
     void setChannelStatus(const QString &message);
     QString executable(const QString &configured,const QString &name) const;
+    QStringList ytRuntimeArguments() const;
     QProcess m_analysis;
     QProcess m_channel;
     QProcess m_download;

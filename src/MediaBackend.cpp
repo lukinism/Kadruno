@@ -1,3 +1,4 @@
+#include "Platform.hpp"
 #include "Profile.hpp"
 #include "MediaBackend.hpp"
 #include "FormatSelector.hpp"
@@ -366,6 +367,23 @@ void MediaBackend::setError(const QString &message,const QString &browserUrl) {
     emit errorChanged();
 }
 void MediaBackend::refreshBrowsers() {
+#ifdef Q_OS_MACOS
+    QMap<QString,QString> found;
+    const QMap<QString,QString> applications{
+        {"chrome","Google Chrome.app/Contents/MacOS/Google Chrome"},
+        {"firefox","Firefox.app/Contents/MacOS/firefox"},
+        {"edge","Microsoft Edge.app/Contents/MacOS/Microsoft Edge"},
+        {"opera","Opera.app/Contents/MacOS/Opera"},
+        {"brave","Brave Browser.app/Contents/MacOS/Brave Browser"},
+        {"yandex","Yandex.app/Contents/MacOS/Yandex"},
+        {"vivaldi","Vivaldi.app/Contents/MacOS/Vivaldi"}};
+    for (auto it=applications.cbegin();it!=applications.cend();++it) {
+        for (const auto &root : QStringList{QDir::homePath()+"/Applications","/Applications"}) {
+            const auto path=QDir(root).filePath(it.value());
+            if (Platform::runnable(path)) {found.insert(it.key(),path);break;}
+        }
+    }
+#else
     struct Browser {
         QString id;
         QString relativePath;
@@ -419,6 +437,7 @@ void MediaBackend::refreshBrowsers() {
             break;
         }
     }
+#endif
     if (m_browsers!=found) {
         m_browsers=found;
         emit browsersChanged();
@@ -450,36 +469,64 @@ bool MediaBackend::validUrl(const QString &url) const {
     return u.isValid() && (u.scheme()=="http" || u.scheme()=="https") && !u.host().isEmpty() && !u.userInfo().length();
 }
 QString MediaBackend::executable(const QString &configured,const QString &name) const {
-    if (!configured.isEmpty() && QFileInfo(configured).isFile()) return configured;
-    for (const auto subdir : {"/tools/", "/bin/tools/"}) {
-        const QString local=QCoreApplication::applicationDirPath()+subdir+name;
-        if (QFileInfo(local).isFile()) return local;
+    if (!configured.isEmpty() && Platform::runnable(configured)) return configured;
+    QStringList directories;
+    for (const auto subdir : {"/tools/", "/bin/tools/", "/../Resources/tools/"})
+        directories << QCoreApplication::applicationDirPath()+subdir;
+    for (const auto &dir : directories) {
+        const auto local=QDir(dir).filePath(name);
+        if (Platform::runnable(local)) return local;
     }
-    return QStandardPaths::findExecutable(name);
+    const auto system=QStandardPaths::findExecutable(name);
+    if (!system.isEmpty()) return system;
+    return QStandardPaths::findExecutable(name,Platform::toolDirectories());
 }
 QString MediaBackend::resolvedYtDlpPath() const {
-    if (!m_ytDlp.isEmpty()) {
-        const QFileInfo selected(m_ytDlp);
-        return selected.isFile() ? selected.absoluteFilePath() : QString();
-    }
-    const auto normal=executable({},"yt-dlp.exe");
+    if (!m_ytDlp.isEmpty())
+        return Platform::runnable(m_ytDlp) ? QFileInfo(m_ytDlp).absoluteFilePath() : QString();
+    const auto normal=executable({},Platform::executableName("yt-dlp"));
+#ifdef Q_OS_WIN
     return normal.isEmpty() ? executable({},"yt-dlp_x86.exe") : normal;
+#else
+    return normal;
+#endif
+}
+QStringList MediaBackend::ytRuntimeArguments() const {
+    // yt-dlp needs an external JS runtime for YouTube. Pass an absolute path:
+    // Finder's PATH does not normally contain Homebrew or ~/.deno/bin.
+    for (const auto runtime : {"deno","node"}) {
+        const auto name=Platform::executableName(runtime);
+        QString path=executable({},name);
+        if (path.isEmpty()) {
+            for (const auto &directory : QStringList{
+                     QFileInfo(resolvedYtDlpPath()).absolutePath(),QDir::homePath()+"/.deno/bin"}) {
+                const auto candidate=QDir(directory).filePath(name);
+                if (Platform::runnable(candidate)) {path=candidate;break;}
+            }
+        }
+        if (!path.isEmpty()) return {"--js-runtimes",QString::fromLatin1(runtime)+":"+path};
+    }
+    return {};
 }
 QString MediaBackend::resolvedFFmpegPath() const {
-    const QString path=executable(m_ffmpeg,"ffmpeg.exe");
-    return !path.isEmpty() && QFileInfo::exists(QFileInfo(path).absolutePath()+"/ffprobe.exe")?path:QString();
+    const auto path=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
+    return !path.isEmpty() && Platform::runnable(QFileInfo(path).absolutePath()+"/"+
+        Platform::executableName("ffprobe")) ? path : QString();
 }
 QString MediaBackend::useExistingFFmpeg() {
-    QStringList candidates;
-    if (!m_ffmpeg.isEmpty()) candidates << m_ffmpeg;
-    candidates << QCoreApplication::applicationDirPath()+"/tools/ffmpeg.exe"
-               << QCoreApplication::applicationDirPath()+"/bin/tools/ffmpeg.exe"
-               << QStandardPaths::findExecutable("ffmpeg.exe")
-               << "C:/ffmpeg/bin/ffmpeg.exe"
-               << "C:/Program Files/ffmpeg/bin/ffmpeg.exe";
-    for (const QString &candidate:candidates) {
-        if (candidate.isEmpty() || !QFileInfo(candidate).isFile()) continue;
-        if (!QFileInfo::exists(QFileInfo(candidate).absolutePath()+"/ffprobe.exe")) continue;
+    const auto name=Platform::executableName("ffmpeg");
+    QStringList candidates{m_ffmpeg};
+    for (const auto subdir : {"/tools/", "/bin/tools/", "/../Resources/tools/"})
+        candidates << QCoreApplication::applicationDirPath()+subdir+name;
+    candidates << QStandardPaths::findExecutable(name);
+    for (const auto &directory : Platform::toolDirectories())
+        candidates << QDir(directory).filePath(name);
+#ifdef Q_OS_WIN
+    candidates << "C:/ffmpeg/bin/ffmpeg.exe" << "C:/Program Files/ffmpeg/bin/ffmpeg.exe";
+#endif
+    for (const auto &candidate : candidates) {
+        if (!Platform::runnable(candidate)) continue;
+        if (!Platform::runnable(QFileInfo(candidate).absolutePath()+"/"+Platform::executableName("ffprobe"))) continue;
         setFfmpegPath(QFileInfo(candidate).absoluteFilePath());
         return m_ffmpeg;
     }
@@ -495,7 +542,8 @@ void MediaBackend::analyze(const QString &url) {
     m_info={};m_video={};m_videos={};m_audios={};emit videoChanged();setError({});
     m_analysisOutput.clear();m_analyzing=true;emit analyzingChanged();
     m_analysis.setProgram(tool);
-    m_analysis.setArguments({"--dump-single-json","--no-download","--no-playlist",trimmed});
+    m_analysis.setArguments(ytRuntimeArguments()+QStringList{
+        "--dump-single-json","--no-download","--no-playlist",trimmed});
     m_analysis.start();m_analysisTimeout.start();
 }
 
@@ -516,7 +564,7 @@ void MediaBackend::scanChannel(const QString &url,int targetHeight) {
     m_channelOutput.clear();m_channelError.clear();
     m_channelScanning=true;setChannelStatus(QCoreApplication::translate("UI","Получаем список видео канала…"));
     m_channel.setProgram(tool);
-    m_channel.setArguments({"--ignore-config","--flat-playlist","--dump-single-json",
+    m_channel.setArguments(ytRuntimeArguments()+QStringList{"--ignore-config","--flat-playlist","--dump-single-json",
                             "--no-download","--yes-playlist",channelUrl});
     m_channel.start();m_channelTimeout.start();
 }
@@ -540,14 +588,24 @@ void MediaBackend::setDownloadFolder(const QString &folder) {
     m_folder=info.absoluteFilePath();QSettings().setValue("downloadFolder",m_folder);emit settingsChanged();
 }
 QString MediaBackend::downloadedX86Path() const {
+#ifndef Q_OS_WIN
+    return {};
+#else
     const auto downloads=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (downloads.isEmpty()) return {};
     const QFileInfo file(QDir(downloads),"yt-dlp_x86.exe");
     return file.isFile() ? file.absoluteFilePath() : QString();
+#endif
 }
 void MediaBackend::chooseYtDlp() {
     const auto file=QFileDialog::getOpenFileName(nullptr,QCoreApplication::translate("UI","Выбрать yt-dlp"),
-        resolvedYtDlpPath(),QStringLiteral("yt-dlp (yt-dlp.exe yt-dlp_x86.exe)"));
+        resolvedYtDlpPath(),
+#ifdef Q_OS_WIN
+        QStringLiteral("yt-dlp (yt-dlp.exe yt-dlp_x86.exe)")
+#else
+        QStringLiteral("yt-dlp (yt-dlp yt-dlp_macos);;All files (*)")
+#endif
+    );
     if (!file.isEmpty()) setYtDlpPath(file);
 }
 void MediaBackend::setYtDlpPath(const QString &path) {
@@ -769,7 +827,7 @@ void MediaBackend::startNext() {
             }
         } else if (audioOnly) {
             const bool extract=t.value("extractAudio").toBool();
-            const QString ffmpeg=resolvedFFmpegPath();
+            const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
             if (extract && ffmpeg.isEmpty()) {
                 updateTask(i,{{"state","Ошибка"},{"error",QCoreApplication::translate("UI","Для извлечения звука установите FFmpeg и ffprobe в настройках.")}});
                 continue;
@@ -781,22 +839,22 @@ void MediaBackend::startNext() {
         } else if (!v.isEmpty()) {
             args << "--format" << (a.isEmpty()?v:v+"+"+a);
             if (!a.isEmpty()) {
-                const QString ffmpeg=executable(m_ffmpeg,"ffmpeg.exe");
+                const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
                 if (ffmpeg.isEmpty()) {updateTask(i,{{"state","Ошибка"},{"error",QCoreApplication::translate("UI","FFmpeg нужен для объединения видео и аудио.")}});continue;}
                 args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
             }
         } else if (t.contains("targetHeight")) {
-            const QString ffmpeg=resolvedFFmpegPath();
+            const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
             args << "--ignore-config" << "--format" << (ffmpeg.isEmpty()?"b":"bv+ba/b")
                  << "--format-sort" << ChannelPlan::sortForHeight(t.value("targetHeight").toInt())
                  << "--print" << "before_dl:KD_SELECTED:%(resolution)s|%(ext)s|%(fps)s";
             if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
         } else {
-            const QString ffmpeg=resolvedFFmpegPath();
+            const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
             args << "--format" << (ffmpeg.isEmpty()?"b":"bv*+ba/b");
             if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
         }
-        args << t.value("url").toString();
+        args << ytRuntimeArguments() << t.value("url").toString();
         m_active=i;m_nextIndex=(i+1)%count;m_ignoreDownloadResult=false;
         m_downloadError.clear();m_progressBuffer.clear();
         m_reportedPaths.clear();

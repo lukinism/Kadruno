@@ -704,8 +704,8 @@
         <translation>The archive contains too many entries.</translation>
     </message>
     <message>
-        <source>Не удалось запустить tar.exe для распаковки.</source>
-        <translation>Could not start tar.exe to extract the archive.</translation>
+        <source>Не удалось запустить tar для распаковки.</source>
+        <translation>Could not start tar to extract the archive.</translation>
     </message>
     <message>
         <source>Не удалось создать папку инструментов.</source>
@@ -760,20 +760,20 @@
         <translation>Verified. Installing…</translation>
     </message>
     <message>
-        <source>Загруженный yt-dlp.exe не является Windows-программой.</source>
-        <translation>The downloaded yt-dlp.exe is not a Windows executable.</translation>
+        <source>Загруженный yt-dlp не является программой для этой платформы.</source>
+        <translation>The downloaded yt-dlp is not an executable for this platform.</translation>
     </message>
     <message>
-        <source>tar.exe не найден в Windows.</source>
-        <translation>Windows tar.exe was not found.</translation>
+        <source>tar не найден.</source>
+        <translation>tar was not found.</translation>
     </message>
     <message>
         <source>Ошибка распаковки FFmpeg: </source>
         <translation>FFmpeg extraction failed: </translation>
     </message>
     <message>
-        <source>В архиве нет ожидаемых ffmpeg.exe и ffprobe.exe.</source>
-        <translation>The archive does not contain the expected ffmpeg.exe and ffprobe.exe.</translation>
+        <source>В архиве нет ожидаемых FFmpeg и ffprobe.</source>
+        <translation>The archive does not contain the expected FFmpeg and ffprobe.</translation>
     </message>
     <message>
         <source>В архиве нет необходимых библиотек FFmpeg.</source>

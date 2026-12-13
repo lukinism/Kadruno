@@ -10,7 +10,9 @@ ApplicationWindow {
     minimumHeight: 560
     visible: true
     title: "Kadruno — Video & Audio Downloader"
-    flags: Qt.Window | Qt.FramelessWindowHint
+    readonly property bool nativeWindowFrame: Qt.platform.os === "osx"
+    flags: nativeWindowFrame ? Qt.Window | Qt.WindowFullscreenButtonHint
+                             : Qt.Window | Qt.FramelessWindowHint
     color: "transparent"
 
     readonly property bool dark: backend.darkTheme
@@ -47,7 +49,7 @@ ApplicationWindow {
     readonly property color primaryHover: dark ? "#7862ef" : "#6751df"
     readonly property color primaryHoverTop: dark ? "#8975fb" : "#7c66f5"
 
-    font.family: "Segoe UI Variable"
+    font.family: Qt.platform.os === "osx" ? ".AppleSystemUIFont" : "Segoe UI Variable"
     property bool russianMissing: false
     property string importMessage: ""
     property int queuePageStart: -1
@@ -442,7 +444,7 @@ ApplicationWindow {
         parent: window.contentItem.parent
         anchors.fill: parent
         z: 10
-        visible: window.visibility === Window.Windowed
+        visible: !window.nativeWindowFrame && window.visibility === Window.Windowed
         readonly property int edge: 6
         readonly property int corner: 14
         Repeater {
@@ -475,6 +477,7 @@ ApplicationWindow {
         border.color: window.line
         Item {
             anchors.fill: parent
+            enabled: !window.nativeWindowFrame
             DragHandler {
                 target: null
                 onActiveChanged: if (active) window.startSystemMove()
@@ -539,6 +542,7 @@ ApplicationWindow {
             }
             Button {
                 id: minimizeButton
+                visible: !window.nativeWindowFrame
                 Accessible.name: qsTranslate("UI","Свернуть")
                 contentItem: UiIcon {
                     name: "minus"
@@ -550,6 +554,7 @@ ApplicationWindow {
             }
             Button {
                 id: maximizeButton
+                visible: !window.nativeWindowFrame
                 Accessible.name: window.visibility === Window.Maximized ? qsTranslate("UI","Восстановить") : qsTranslate("UI","Развернуть")
                 contentItem: UiIcon {
                     name: window.visibility === Window.Maximized ? "copy" : "square"
@@ -561,6 +566,7 @@ ApplicationWindow {
             }
             Button {
                 id: closeButton
+                visible: !window.nativeWindowFrame
                 Accessible.name: qsTranslate("UI","Закрыть")
                 contentItem: UiIcon {
                     name: "x"

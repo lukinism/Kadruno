@@ -1,46 +1,35 @@
 [
   {
-    "icon": "volume-x",
+    "icon": "layers",
     "ru": {
-      "title": "Видео без звука",
-      "text": "Теперь можно скачать только видеопоток. Если звук встроен, FFmpeg удалит его без перекодирования видео."
+      "title": "Kadruno для Mac",
+      "text": "Выберите сборку для Apple Silicon или Intel. Окном управляют стандартные кнопки macOS."
     },
     "en": {
-      "title": "Video only",
-      "text": "Select Video only to save a silent video. If the audio is embedded, FFmpeg removes it without re-encoding the video."
-    }
-  },
-  {
-    "icon": "audio-waveform",
-    "ru": {
-      "title": "Сначала кодек, затем битрейт",
-      "text": "Выберите аудиодорожку и кодек. Kadruno покажет доступные битрейты. Число каналов указано в названии дорожки."
-    },
-    "en": {
-      "title": "Choose the codec before the bitrate",
-      "text": "Pick a track and codec to see the available bitrates. Channel information appears in the track name."
+      "title": "Kadruno for Mac",
+      "text": "Choose Apple Silicon or Intel. Use the standard macOS window controls."
     }
   },
   {
     "icon": "download",
     "ru": {
-      "title": "Помощь при первом запуске",
-      "text": "Если не хватает yt-dlp или FFmpeg, нажмите «Обновить» в окне предупреждения. Kadruno скачает только недостающие программы."
+      "title": "Установка инструментов",
+      "text": "На Mac можно скачать yt-dlp и FFmpeg с ffprobe при первом запуске или использовать Homebrew."
     },
     "en": {
-      "title": "First launch setup",
-      "text": "If yt-dlp or FFmpeg is missing, click Update in the startup prompt. Kadruno downloads only the missing tools."
+      "title": "Tool setup",
+      "text": "On Mac, download yt-dlp and FFmpeg with ffprobe on first launch or use Homebrew."
     }
   },
   {
     "icon": "check",
     "ru": {
-      "title": "Мелкие исправления",
-      "text": "В узком окне настройки видео и звука теперь располагаются в два ряда, чтобы подписи оставались видны."
+      "title": "Поддержка JavaScript",
+      "text": "Для YouTube в приложение на Mac включён Deno. В Windows Kadruno ищет установленный Deno или Node.js."
     },
     "en": {
-      "title": "Minor fixes",
-      "text": "Video and audio controls now wrap to two rows in narrow windows to keep labels readable."
+      "title": "JavaScript support",
+      "text": "The Mac app includes Deno for YouTube. On Windows, Kadruno looks for an installed Deno or Node.js runtime."
     }
   }
 ]

@@ -1,3 +1,4 @@
+#include "Platform.hpp"
 #include "MediaBackend.hpp"
 #include "ToolInstaller.hpp"
 #include <QtTest>
@@ -30,7 +31,7 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
-        QCoreApplication::setApplicationVersion("0.5.0");
+        QCoreApplication::setApplicationVersion("0.6.0");
         QSettings settings;
         settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
@@ -62,7 +63,7 @@ private slots:
             }
             backend.setLanguage(first ? "ru" : "en");
             backend.setDarkTheme(first);
-            if (!previews.isEmpty()) backend.m_folder="D:/Downloads";
+            if (!previews.isEmpty()) backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
             ToolInstaller installer;
             QQmlApplicationEngine engine;
             engine.rootContext()->setContextProperty("backend",&backend);
@@ -97,7 +98,7 @@ private slots:
             QTRY_VERIFY(!notes->property("visible").toBool());
             if (!first) {
                 QVERIFY(popup->property("visible").toBool());
-                QCoreApplication::setApplicationVersion("0.5.1");
+                QCoreApplication::setApplicationVersion("0.6.1");
                 QVERIFY(backend.changelogPending());
             }
         }
@@ -126,7 +127,7 @@ private slots:
         QCOMPARE(window->property("releaseUrl").toString(),QString("https://github.com/lukinism/Kadruno/releases/tag/v0.2.0"));
         const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
         if (!previews.isEmpty()) {
-            backend.m_folder="D:/Downloads";
+            backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
             emit backend.settingsChanged();
             QTest::qWait(250);
             QVERIFY(window->grabWindow().save(previews+"/app-update.png"));
@@ -189,6 +190,11 @@ private slots:
             window->resize(size);
             QTRY_COMPARE(window->size(),size);
             QCoreApplication::processEvents();
+#ifdef Q_OS_MACOS
+            QVERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
+            auto frame=qobject_cast<QQuickItem *>(qmlContext(window)->objectForName("resizeFrame"));
+            QVERIFY(frame && !frame->isVisible());
+#else
             for (int x : {1,size.width()/2,size.width()-2}) {
                 for (int y : {1,size.height()/2,size.height()-2}) {
                     Qt::Edges edges;
@@ -205,7 +211,18 @@ private slots:
                     QCOMPARE(area->objectName(),"resizeEdge"+QString::number(int(edges)));
                 }
             }
+#endif
         }
+#ifdef Q_OS_MACOS
+        for (const auto name : {"minimizeButton","maximizeButton","closeButton"}) {
+            auto button=qobject_cast<QQuickItem *>(qmlContext(window)->objectForName(name));
+            QVERIFY(button && !button->isVisible());
+        }
+        window->showMaximized();
+        QTRY_COMPARE(window->visibility(),QWindow::Maximized);
+        window->showNormal();
+        QTRY_COMPARE(window->visibility(),QWindow::Windowed);
+#else
         auto maximize=qmlContext(window)->objectForName("maximizeButton");
         QVERIFY(maximize && QMetaObject::invokeMethod(maximize,"clicked"));
         QTRY_COMPARE(window->visibility(),QWindow::Maximized);
@@ -213,6 +230,7 @@ private slots:
         QTRY_COMPARE(window->visibility(),QWindow::Windowed);
         QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,QPoint(380,32));
         QTRY_COMPARE(window->visibility(),QWindow::Maximized);
+#endif
     }
     void themeSwitchAndPersistence() {
         QSettings().remove("darkTheme");
@@ -230,7 +248,7 @@ private slots:
             QVERIFY(toggle);
             const auto snapshots=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
             if (!snapshots.isEmpty()) {
-                backend.m_folder="D:/Downloads";
+                backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
                 backend.m_queuePaused=false;
                 backend.m_ytDlp="C:/Tools/yt-dlp.exe";
                 emit backend.settingsChanged();
@@ -389,15 +407,42 @@ private slots:
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(),0);
     }
+    void platformToolPermissions() {
+#ifndef Q_OS_WIN
+        QTemporaryDir tools;
+        QVERIFY(tools.isValid());
+        const auto path=tools.filePath("yt-dlp");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("#!/bin/sh\nexit 0\n");
+        file.close();
+        QVERIFY(file.setPermissions(QFile::ReadOwner|QFile::WriteOwner));
+        MediaBackend backend;
+        backend.setYtDlpPath(path);
+        QVERIFY(backend.resolvedYtDlpPath().isEmpty());
+        QVERIFY(file.setPermissions(file.permissions()|QFile::ExeOwner));
+        QCOMPARE(backend.resolvedYtDlpPath(),path);
+#endif
+    }
     void selectedDownloader() {
         const auto dir=temp.filePath("custom tool");
         QVERIFY(QDir().mkpath(dir));
+        #ifdef Q_OS_MACOS
+        const auto x86=dir+"/yt-dlp_macos";
+#else
         const auto x86=dir+"/yt-dlp_x86.exe";
+#endif
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(),x86));
+        const auto runtime=dir+"/"+Platform::executableName("deno");
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(),runtime));
         {
             MediaBackend backend;
             backend.setYtDlpPath('"'+QDir::toNativeSeparators(x86)+'"');
             QCOMPARE(backend.resolvedYtDlpPath(),x86);
+            const auto runtimeArgs=backend.ytRuntimeArguments();
+            QCOMPARE(runtimeArgs.size(),2);
+            QCOMPARE(runtimeArgs.first(),QString("--js-runtimes"));
+            QVERIFY(runtimeArgs.last().startsWith("deno:"));
             ToolInstaller installer;
             installer.m_yt.path=x86;
             installer.probeYtVersion();
@@ -405,14 +450,19 @@ private slots:
             backend.analyze("https://example.org/a");
             QTRY_VERIFY(!backend.analyzing());
             QCOMPARE(backend.m_analysis.program(),x86);
+            QVERIFY(backend.m_analysis.arguments().contains(runtimeArgs.last()));
+            QCOMPARE(backend.m_analysis.arguments().last(),QString("https://example.org/a"));
             QVERIFY(!backend.videoFormats().isEmpty());
             backend.scanChannel("https://www.youtube.com/@example",720);
             QCOMPARE(backend.m_channel.program(),x86);
+            QVERIFY(backend.m_channel.arguments().contains(runtimeArgs.last()));
             QTRY_VERIFY(!backend.channelScanning());
             backend.enqueueUrl("https://example.org/test");
             backend.resumeAll();
             QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
             QCOMPARE(backend.m_download.program(),x86);
+            QVERIFY(backend.m_download.arguments().contains(runtimeArgs.last()));
+            QCOMPARE(backend.m_download.arguments().last(),QString("https://example.org/test"));
             backend.stopAll();
         }
         {
@@ -579,10 +629,12 @@ private slots:
         auto yt=context->objectForName("installYtButton");
         auto ff=context->objectForName("installFfButton");
         QVERIFY(toast && link && settings && yt && ff);
-        QFile probe(temp.filePath("ffprobe.exe"));
+        QFile probe(temp.filePath(Platform::executableName("ffprobe")));
         QVERIFY(probe.open(QIODevice::WriteOnly));
-        QFile tool(temp.filePath("ffmpeg.exe"));
+        QFile tool(temp.filePath(Platform::executableName("ffmpeg")));
         QVERIFY(tool.open(QIODevice::WriteOnly));
+        QVERIFY(tool.setPermissions(tool.permissions()|QFile::ExeOwner));
+        QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
         backend.setFfmpegPath(tool.fileName());
         installer.publish(installer.m_yt,"update");
         installer.publish(installer.m_ff,"current");
@@ -656,7 +708,7 @@ private slots:
         const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
         if (!previews.isEmpty()) {
             auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-            backend.m_folder="D:/Downloads";
+            backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
             emit backend.settingsChanged();
             videoRate->setProperty("currentIndex",0);
             audioRate->setProperty("currentIndex",0);
@@ -741,7 +793,7 @@ private slots:
                 QVERIFY(popup->property("missing").toString().contains("ffprobe"));
                 const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
                 if (!previews.isEmpty()) {
-                    backend.m_folder="D:/Downloads";
+                    backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
                     emit backend.settingsChanged();
                     QTest::qWait(250);
                     QVERIFY(win->grabWindow().save(previews+"/setup.png"));
@@ -794,7 +846,7 @@ private slots:
         QVERIFY(tracks->property("displayText").toString().contains(QStringLiteral("6 кан.")));
         const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
         if (!previews.isEmpty()) {
-            backend.m_folder="D:/Downloads";
+            backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
             emit backend.settingsChanged();
             win->resize(760,720);
             QTest::qWait(250);
@@ -818,7 +870,7 @@ private slots:
         QVERIFY(task.value("audioId").toString().isEmpty());
         QVERIFY(!task.value("stripAudio").toBool());
         if (!previews.isEmpty()) {
-            backend.m_folder="D:/Downloads";
+            backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
             emit backend.settingsChanged();
             QTest::qWait(250);
             task["title"]=QStringLiteral("Камчатка с высоты — Тихий океан");
@@ -848,8 +900,10 @@ private slots:
         MediaBackend backend;
         backend.analyze("https://example.org/a");
         QTRY_VERIFY(!backend.analyzing());
-        QFile ff(temp.filePath("ffmpeg.exe")),probe(temp.filePath("ffprobe.exe"));
+        QFile ff(temp.filePath(Platform::executableName("ffmpeg"))),probe(temp.filePath(Platform::executableName("ffprobe")));
         QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+        QVERIFY(ff.setPermissions(ff.permissions()|QFile::ExeOwner));
+        QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
         backend.setFfmpegPath(ff.fileName());
         backend.enqueue("two","",true);
         QCOMPARE(backend.tasks().first().toMap().value("ext").toString(),QString("MKV"));
@@ -896,7 +950,7 @@ private slots:
             QVERIFY(task.value("videoId").toString().isEmpty());
             const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
             if (!previews.isEmpty()) {
-                backend.m_folder="D:/Downloads";
+                backend.m_folder=QDir::separator()=='/' ? "/Users/demo/Downloads" : "D:/Downloads";
                 emit backend.settingsChanged();
                 backend.setDarkTheme(true);
                 auto sample=task;
@@ -946,8 +1000,10 @@ private slots:
         QCOMPARE(id,QString("two"));
         backend.enqueue("",id);
         QVERIFY(backend.tasks().first().toMap().value("extractAudio").toBool());
-        QFile ff(temp.filePath("ffmpeg.exe")),probe(temp.filePath("ffprobe.exe"));
+        QFile ff(temp.filePath(Platform::executableName("ffmpeg"))),probe(temp.filePath(Platform::executableName("ffprobe")));
         QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+        QVERIFY(ff.setPermissions(ff.permissions()|QFile::ExeOwner));
+        QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
         backend.setFfmpegPath(ff.fileName());
         backend.resumeAll();
         QTRY_COMPARE(backend.m_download.state(),QProcess::Running);

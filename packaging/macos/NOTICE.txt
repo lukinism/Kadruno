@@ -1,0 +1,23 @@
+Kadruno for macOS
+Copyright (c) 2026 lukinism. See ../LICENSE.
+Source: https://github.com/lukinism/Kadruno
+
+This distribution dynamically links Qt under LGPL version 3.
+See LGPL-3.0-only.txt and GPL-3.0-only.txt in this directory.
+The Qt version used by CI is 6.8.3. Local builds use the installed Qt version.
+Qt source: https://download.qt.io/archive/qt/
+Qt licensing and third-party notices: https://doc.qt.io/qt-6/licenses.html
+You may replace the Qt frameworks/plugins with compatible modified versions
+and re-sign the bundle locally. Reverse engineering for debugging such
+changes is permitted.
+
+yt-dlp and FFmpeg are downloaded separately at the user's request.
+yt-dlp macOS executable: https://github.com/yt-dlp/yt-dlp
+macOS FFmpeg/ffprobe builds: https://github.com/binmgr/ffmpeg
+FFmpeg licensing: https://ffmpeg.org/legal.html
+FFmpeg build configuration and corresponding source: https://github.com/binmgr/ffmpeg
+
+Interface icons adapted from Lucide. See Lucide.txt.
+
+Deno 2.9.9 is bundled to run yt-dlp's EJS scripts. See Deno.txt (MIT).
+Source and third-party components: https://github.com/denoland/deno/tree/v2.9.9

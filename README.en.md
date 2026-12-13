@@ -6,39 +6,44 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip">⬇ Download for Windows x64 · v0.5.0</a></strong><br>
-  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.5.0">Release notes</a> · <a href="LICENSE">MIT</a>
+  <strong>Download Kadruno 0.6.0</strong><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip">Windows x64 · ZIP</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-x86_64.dmg">Mac Intel · DMG</a>
 </p>
 
-**Kadruno** is a Windows app for saving videos with or without sound and downloading individual audio tracks. Choose the resolution, frame rate, language, codec and bitrate. Kadruno uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download individual files and entire channels and [FFmpeg](https://ffmpeg.org/) to process video and audio.
+**Kadruno** is a Windows and macOS app for saving videos with or without sound and downloading individual audio tracks. Choose the resolution, frame rate, language, codec and bitrate. Kadruno uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download individual files and entire channels and [FFmpeg](https://ffmpeg.org/) to process video and audio.
 
 [Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [Release guide](docs/RELEASING.md)
+
+**Windows**
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light-en.png">
   <img src="docs/screenshots/dark-en.png" alt="Kadruno showing the URL field, format and audio selectors, destination folder and download queue">
 </picture>
 
+<details><summary>macOS</summary>
+
+![Kadruno · macOS](docs/screenshots/macos-en.png)
+
+</details>
+
 [Light theme](docs/screenshots/light-en.png) · [Dark theme](docs/screenshots/dark-en.png)
 
-## What’s new in 0.5.0
+## What’s new in 0.6.0
 
-- **Video only.** Download a separate video stream when available. For videos with embedded audio, FFmpeg removes the audio track without re-encoding the video.
-- **Audio selection.** Choose a track and codec, then pick an available bitrate. Track names show Mono, Stereo or the channel count when the source provides it.
-- **First launch.** If yt-dlp or FFmpeg with ffprobe is missing, Kadruno offers to download the missing tools in one click.
-- **Minor fixes.** Video and audio controls now wrap to two rows in narrow windows.
+Kadruno now runs on Windows 10/11 x64 and macOS 14+. The Mac app includes native window controls, Deno for YouTube and Homebrew detection. Windows detects installed Deno or Node.js.
 
-[Release notes](docs/releases/v0.5.0.md) · [In-app changelog](docs/screenshots/notes-en.png)
+[Release notes and SHA-256](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0)
 
-**Upgrading from earlier versions.** Close Kadruno, extract the new archive into a separate folder and run `Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
+**On Mac**, open the DMG for your processor and drag Kadruno to Applications. The app is ad hoc signed without Developer ID or Apple notarization. macOS may block launch.
 
 ## Getting started
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
 2. Click **Update** in the [first launch prompt](docs/screenshots/setup-en.png) to install missing tools. If you already have them, click **Later** and set their paths in Settings. Keep `ffprobe.exe` next to `ffmpeg.exe`.
 3. Paste a URL and click **Analyze**. To keep both video and audio, leave both mode checkboxes unchecked. Choose your settings and folder, then click **Download**.
 
-The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.5.0) include its SHA-256 checksum. This release is unsigned.
+The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0) include its SHA-256 checksum.
 
 ## How to save video without sound
 
@@ -96,7 +101,7 @@ cmake --install build --config Release --prefix "$PWD/dist"
 
 Keep the `dist` directory structure intact when moving the app. If the QML scanner fails on a path containing non-ASCII characters, try a short path such as `C:\dev\Kadruno`.
 
-By default, CTest runs five suites without downloading tools. Queue tests use a temporary profile and move their own test files to the Recycle Bin. Optional network tests require `KADRUNO_NETWORK_TEST=1` and may install tools in your user profile.
+By default, CTest runs five suites without downloading tools. Queue tests use a temporary profile and move their own test files to the Recycle Bin. Optional network tests require `KADRUNO_NETWORK_TEST=1`; installer tests download tools into a separate Qt test profile.
 
 ## Windows release signing
 
@@ -107,3 +112,7 @@ After installing to `dist` and before creating the ZIP and SHA-256 checksum, pub
 Kadruno’s code is available under the [MIT License](LICENSE). [Qt](https://www.qt.io/licensing), [yt-dlp](https://github.com/yt-dlp/yt-dlp#license) and [FFmpeg](https://ffmpeg.org/legal.html) have their own licensing terms.
 
 Interface icons come from [Lucide](https://lucide.dev/icons/). See the [Lucide and Feather licenses](packaging/licenses/Lucide.txt).
+
+## macOS
+
+[Build and package for Mac](docs/MACOS.md)

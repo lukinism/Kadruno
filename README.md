@@ -6,39 +6,44 @@
 <p align="center"><strong>Русский</strong> · <a href="README.en.md">English</a> · <a href="https://github.com/lukinism/Kadruno/issues">Сообщить об ошибке</a></p>
 
 <p align="center">
-  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip">⬇ Скачать для Windows x64 · v0.5.0</a></strong><br>
-  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.5.0">О релизе</a> · <a href="LICENSE">MIT</a>
+  <strong>Скачать Kadruno 0.6.0</strong><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip">Windows x64 · ZIP</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-x86_64.dmg">Mac Intel · DMG</a>
 </p>
 
-**Kadruno** скачивает видео со звуком, видео без звука и отдельные аудиодорожки в Windows. Можно выбрать разрешение, частоту кадров, язык, кодек и битрейт. Kadruno использует [yt-dlp](https://github.com/yt-dlp/yt-dlp) для загрузки отдельных файлов и целых каналов, а [FFmpeg](https://ffmpeg.org/) для обработки видео и звука.
+**Kadruno** скачивает видео со звуком, видео без звука и отдельные аудиодорожки в Windows и macOS. Можно выбрать разрешение, частоту кадров, язык, кодек и битрейт. Kadruno использует [yt-dlp](https://github.com/yt-dlp/yt-dlp) для загрузки отдельных файлов и целых каналов, а [FFmpeg](https://ffmpeg.org/) для обработки видео и звука.
 
 [Code signing policy](docs/CODE_SIGNING.md) · [Конфиденциальность](docs/PRIVACY.md) · [Выпуск и SignPath](docs/RELEASING.md)
+
+**Windows**
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
   <img src="docs/screenshots/dark.png" alt="Kadruno — поле ссылки, выбор качества, аудиодорожки и папки, очередь загрузок">
 </picture>
 
+<details><summary>macOS</summary>
+
+![Kadruno · macOS](docs/screenshots/macos.png)
+
+</details>
+
 [Светлая тема](docs/screenshots/light.png) · [Тёмная тема](docs/screenshots/dark.png)
 
-## Что нового в 0.5.0
+## Что нового в 0.6.0
 
-- **Видео без звука.** Kadruno скачивает отдельный видеопоток, если он доступен. Для видео со встроенным звуком FFmpeg удаляет аудиодорожку без перекодирования видео.
-- **Выбор аудио.** Сначала выберите дорожку и кодек, затем битрейт. Если источник сообщает число каналов, рядом с названием дорожки появится «Моно», «Стерео» или количество каналов.
-- **Первый запуск.** Если Kadruno не найдёт yt-dlp или FFmpeg с ffprobe, программа предложит скачать недостающие инструменты одной кнопкой.
-- **Мелкие исправления.** В узких окнах поля видео и звука теперь располагаются в два ряда.
+Kadruno теперь работает на Windows 10/11 x64 и macOS 14+. На Mac доступны системные кнопки окна, встроенный Deno для YouTube и поиск инструментов Homebrew. На Windows приложение распознаёт установленный Deno или Node.js.
 
-[Список изменений](docs/releases/v0.5.0.md) · [Что нового в приложении](docs/screenshots/notes.png)
+[Изменения и SHA-256](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0)
 
-**Обновление с предыдущих версий.** Закройте Kadruno, распакуйте новый архив в отдельную папку и запустите `Kadruno.exe`. Очередь и настройки сохранятся. Если инструменты лежат в старой папке `bin/tools`, скопируйте её в новую сборку или укажите пути в настройках.
+**На Mac** откройте DMG для своего процессора и перетащите приложение в «Программы». Сборка подписана локально без Developer ID и нотариализации Apple. macOS может заблокировать запуск.
 
 ## Начало работы
 
-1. [Скачайте архив для Windows](https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip), распакуйте его целиком и запустите `Kadruno.exe`. Программа запускается из корня распакованной папки. Оставьте рядом с ней `qt.conf` и папки `bin`, `plugins`, `qml` и `translations`.
+1. [Скачайте архив для Windows](https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip), распакуйте его целиком и запустите `Kadruno.exe`. Программа запускается из корня распакованной папки. Оставьте рядом с ней `qt.conf` и папки `bin`, `plugins`, `qml` и `translations`.
 2. При первом запуске нажмите **Обновить** в [окне установки](docs/screenshots/setup.png), если нужны инструменты. Если они уже установлены, выберите **Позже** и укажите пути в настройках. Рядом с `ffmpeg.exe` должен находиться `ffprobe.exe`.
 3. Вставьте ссылку и нажмите **Анализировать**. Для видео со звуком оставьте обе галочки снятыми. Выберите параметры, папку и нажмите **Скачать**.
 
-Библиотеки Visual C++ входят в архив. Контрольная сумма SHA-256 указана в [описании выпуска](https://github.com/lukinism/Kadruno/releases/tag/v0.5.0). У этой версии нет цифровой подписи.
+Библиотеки Visual C++ входят в архив. Контрольная сумма SHA-256 указана в [описании выпуска](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0).
 
 ## Как скачать видео без звука
 
@@ -96,7 +101,11 @@ cmake --install build --config Release --prefix "$PWD/dist"
 
 Сохраняйте структуру каталога `dist` при переносе приложения. Если сканер QML не находит файлы в пути с кириллицей, используйте короткий путь, например `C:\dev\Kadruno`.
 
-Обычный запуск CTest выполняет пять наборов тестов без скачивания инструментов. Тесты очереди используют временный профиль и перемещают созданные ими тестовые файлы в корзину. Сетевые тесты включаются отдельно через `KADRUNO_NETWORK_TEST=1` и могут установить инструменты в пользовательский профиль.
+Обычный запуск CTest выполняет пять наборов тестов без скачивания инструментов. Тесты очереди используют временный профиль и перемещают созданные ими тестовые файлы в корзину. Сетевые тесты включаются отдельно через `KADRUNO_NETWORK_TEST=1`; тесты установщика загружают инструменты в отдельный тестовый профиль Qt.
+
+## macOS
+
+[Сборка и упаковка для Mac](docs/MACOS.md)
 
 ## Подпись сборки Windows
 

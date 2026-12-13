@@ -3,7 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -81,29 +81,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-  release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
-    runs-on: windows-2022
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: windows-x64
-          path: output
-      - name: Publish one ZIP and include its digest in the release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          $zip = Get-Item "output/Kadruno-$($tag.Substring(1))-win-x64.zip"
-          $hash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $body = Get-Content -Raw -LiteralPath "docs/releases/$tag.md"
-          "$body`n### SHA-256`n`n    $hash  $($zip.Name)" | Set-Content notes.md -Encoding utf8
-          gh release create $tag $zip.FullName --verify-tag --title "Kadruno $tag" --notes-file notes.md

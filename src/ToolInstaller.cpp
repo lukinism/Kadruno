@@ -1,3 +1,4 @@
+#include "Platform.hpp"
 #include "ToolInstaller.hpp"
 #include <QCoreApplication>
 #include <QDir>
@@ -15,9 +16,21 @@
 namespace {
 constexpr auto ytChecksumUrl="https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
 constexpr auto ytBinaryBase="https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
+#ifdef Q_OS_MACOS
+constexpr auto ffChecksumUrl="https://github.com/binmgr/ffmpeg/releases/latest/download/SHA256SUMS.txt";
+#if defined(Q_PROCESSOR_ARM_64)
+constexpr auto ffArchiveName="ffmpeg-darwin-arm64.tar.gz";
+#else
+constexpr auto ffArchiveName="ffmpeg-darwin-amd64.tar.gz";
+#endif
+const QString ffArchiveUrl=QStringLiteral("https://github.com/binmgr/ffmpeg/releases/latest/download/")+ffArchiveName;
+constexpr auto ffApiUrl="https://api.github.com/repos/binmgr/ffmpeg/releases/latest";
+#else
 constexpr auto ffChecksumUrl="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256";
 constexpr auto ffArchiveUrl="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip";
 constexpr auto ffArchiveName="ffmpeg-master-latest-win64-lgpl-shared.zip";
+constexpr auto ffApiUrl="https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest";
+#endif
 }
 
 ToolInstaller::ToolInstaller(QObject *parent):QObject(parent) {
@@ -32,7 +45,7 @@ ToolInstaller::ToolInstaller(QObject *parent):QObject(parent) {
     });
     connect(&m_process,&QProcess::finished,this,&ToolInstaller::processFinished);
     connect(&m_process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
-        if (error==QProcess::FailedToStart) fail(QCoreApplication::translate("UI","Не удалось запустить tar.exe для распаковки."));
+        if (error==QProcess::FailedToStart) fail(QCoreApplication::translate("UI","Не удалось запустить tar для распаковки."));
     });
 }
 ToolInstaller::~ToolInstaller() {
@@ -50,8 +63,13 @@ bool ToolInstaller::trustedUrl(const QUrl &url) const {
     return host=="github.com" || host.endsWith(".githubusercontent.com");
 }
 QString ToolInstaller::ytAsset(const QString &path) {
+#ifdef Q_OS_MACOS
+    Q_UNUSED(path);
+    return QStringLiteral("yt-dlp_macos");
+#else
     return QFileInfo(path).fileName().compare("yt-dlp_x86.exe",Qt::CaseInsensitive)==0
         ? QStringLiteral("yt-dlp_x86.exe") : QStringLiteral("yt-dlp.exe");
+#endif
 }
 void ToolInstaller::installMissing(bool yt,bool ff) {
     if (busy() || (!yt && !ff)) return;
@@ -135,12 +153,20 @@ QStringList ToolInstaller::archiveEntries(const QByteArray &listing) {
 }
 
 QString ToolInstaller::archiveEntry(const QStringList &entries,const QString &executable) {
+#ifdef Q_OS_MACOS
+    if (executable=="ffmpeg" || executable=="ffprobe")
+        return entries.count(executable)==1 ? executable : QString();
+#endif
     if (executable!="ffmpeg.exe" && executable!="ffprobe.exe") return {};
     const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9._-]+/bin/%1$").arg(QRegularExpression::escape(executable)));
     for (const auto &entry:entries) if (pattern.match(entry).hasMatch() && !entry.startsWith("../")) return entry;
     return {};
 }
 QStringList ToolInstaller::archiveRuntimeEntries(const QStringList &entries,const QString &ffmpegEntry) {
+#ifdef Q_OS_MACOS
+    if (ffmpegEntry=="ffmpeg" && entries.count("ffmpeg")==1 && entries.count("ffprobe")==1)
+        return {"ffmpeg","ffprobe"};
+#endif
     const int marker=ffmpegEntry.indexOf("/bin/");
     if (marker<=0 || !ffmpegEntry.endsWith("/bin/ffmpeg.exe")) return {};
     const QString prefix=ffmpegEntry.left(marker)+"/bin/";
@@ -175,7 +201,7 @@ void ToolInstaller::replyFinished() {
         m_expectedHash=checksumFor(m_checksumData,m_tool==Tool::YtDlp?m_ytAsset.toLatin1():QByteArray(ffArchiveName));
         if (m_expectedHash.isEmpty()) {fail(QCoreApplication::translate("UI","Контрольная сумма для нужного файла не найдена."));return;}
         m_progress=0;setStatus(QCoreApplication::translate("UI","Загрузка %1…").arg(m_tool==Tool::YtDlp?"yt-dlp":"FFmpeg"));
-        request(QUrl(m_tool==Tool::YtDlp?QString::fromLatin1(ytBinaryBase)+m_ytAsset:QString::fromLatin1(ffArchiveUrl)),Phase::Payload);
+        request(QUrl(m_tool==Tool::YtDlp?QString::fromLatin1(ytBinaryBase)+m_ytAsset:QString(ffArchiveUrl)),Phase::Payload);
         return;
     }
     if (m_phase==Phase::Payload && m_file) {
@@ -192,14 +218,18 @@ void ToolInstaller::replyFinished() {
 
 void ToolInstaller::installPayload() {
     if (m_tool==Tool::YtDlp) {
-        QFile f(m_archivePath);
-        if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ") {fail(QCoreApplication::translate("UI","Загруженный yt-dlp.exe не является Windows-программой."));return;}
-        f.close();
+        if (!Platform::prepareExecutable(m_archivePath)) {
+            fail(QCoreApplication::translate("UI","Загруженный yt-dlp не является программой для этой платформы."));return;
+        }
         complete(m_archivePath);
         return;
     }
+#ifdef Q_OS_MACOS
+    const QString tar=QStringLiteral("/usr/bin/tar");
+#else
     const QString tar=QStandardPaths::findExecutable("tar.exe");
-    if (tar.isEmpty()) {fail(QCoreApplication::translate("UI","tar.exe не найден в Windows."));return;}
+#endif
+    if (tar.isEmpty()) {fail(QCoreApplication::translate("UI","tar не найден."));return;}
     m_phase=Phase::Listing;m_listing.clear();
     m_process.setProgram(tar);m_process.setArguments({"-tf",m_archivePath});m_process.start();
 }
@@ -212,29 +242,36 @@ void ToolInstaller::processFinished(int exitCode,QProcess::ExitStatus exitStatus
     if (m_phase==Phase::Listing) {
         m_listing+=m_process.readAllStandardOutput();
         const auto entries=archiveEntries(m_listing);
-        m_ffmpegEntry=archiveEntry(entries,"ffmpeg.exe");
-        m_ffprobeEntry=archiveEntry(entries,"ffprobe.exe");
-        if (m_ffmpegEntry.isEmpty() || m_ffprobeEntry.isEmpty()) {fail(QCoreApplication::translate("UI","В архиве нет ожидаемых ffmpeg.exe и ffprobe.exe."));return;}
+        m_ffmpegEntry=archiveEntry(entries,Platform::executableName("ffmpeg"));
+        m_ffprobeEntry=archiveEntry(entries,Platform::executableName("ffprobe"));
+        if (m_ffmpegEntry.isEmpty() || m_ffprobeEntry.isEmpty()) {fail(QCoreApplication::translate("UI","В архиве нет ожидаемых FFmpeg и ffprobe."));return;}
         m_runtimeEntries=archiveRuntimeEntries(entries,m_ffmpegEntry);
-        if (!m_runtimeEntries.contains(m_ffprobeEntry) || m_runtimeEntries.size()<3) {
+        if (!m_runtimeEntries.contains(m_ffprobeEntry) || m_runtimeEntries.size()<
+#ifdef Q_OS_MACOS
+            2
+#else
+            3
+#endif
+        ) {
             fail(QCoreApplication::translate("UI","В архиве нет необходимых библиотек FFmpeg."));return;
         }
         if (!QDir().mkpath(m_temp->path()+"/bin")) {fail(QCoreApplication::translate("UI","Не удалось создать папку FFmpeg."));return;}
         m_phase=Phase::Extracting;
-        QStringList args={"-xf",m_archivePath,"-C",m_temp->path()+"/bin","--strip-components=2"};
+        QStringList args={"-xf",m_archivePath,"-C",m_temp->path()+"/bin"};
+#ifndef Q_OS_MACOS
+        args << "--strip-components=2";
+#endif
         args+=m_runtimeEntries;
         m_process.setArguments(args);
         m_process.start();
         return;
     }
     if (m_phase==Phase::Extracting) {
-        const QString ffmpeg=m_temp->path()+"/bin/ffmpeg.exe";
-        const QString ffprobe=m_temp->path()+"/bin/ffprobe.exe";
-        QFile f(ffmpeg),p(ffprobe);
-        if (!f.open(QIODevice::ReadOnly) || f.read(2)!="MZ" || !p.open(QIODevice::ReadOnly) || p.read(2)!="MZ") {
+        const QString ffmpeg=m_temp->path()+"/bin/"+Platform::executableName("ffmpeg");
+        const QString ffprobe=m_temp->path()+"/bin/"+Platform::executableName("ffprobe");
+        if (!Platform::prepareExecutable(ffmpeg) || !Platform::prepareExecutable(ffprobe)) {
             fail(QCoreApplication::translate("UI","В архиве найдены некорректные исполняемые файлы."));return;
         }
-        f.close();p.close();
         QFile::remove(m_archivePath);
         complete(ffmpeg);
     }
@@ -243,9 +280,9 @@ void ToolInstaller::processFinished(int exitCode,QProcess::ExitStatus exitStatus
 void ToolInstaller::complete(const QString &path) {
     const QString hash=QString::fromLatin1(m_expectedHash.left(16));
     const QString dir=toolRoot()+"/"+(m_tool==Tool::YtDlp?"yt-dlp-":"ffmpeg-")+hash;
-    const QString relative=m_tool==Tool::YtDlp?"/"+m_ytAsset:QStringLiteral("/bin/ffmpeg.exe");
+    const QString relative=m_tool==Tool::YtDlp?"/"+m_ytAsset:QStringLiteral("/bin/")+Platform::executableName("ffmpeg");
     const bool existingValid=QFileInfo::exists(dir+relative) &&
-        (m_tool==Tool::YtDlp || QFileInfo::exists(dir+"/bin/ffprobe.exe"));
+        (m_tool==Tool::YtDlp || QFileInfo::exists(dir+"/bin/"+Platform::executableName("ffprobe")));
     if (existingValid) {
         m_temp.reset();
     } else {
@@ -315,7 +352,12 @@ void ToolInstaller::probeYtVersion() {
     m_ytVersion.clear();
     m_ytProbing=false;
     emit updatesChanged();
-    if (QFileInfo(m_yt.path).fileName().compare(ytAsset(m_yt.path),Qt::CaseInsensitive)!=0) return;
+    const auto name=QFileInfo(m_yt.path).fileName();
+    if (name.compare(ytAsset(m_yt.path),Qt::CaseInsensitive)!=0
+#ifdef Q_OS_MACOS
+        && name!="yt-dlp"
+#endif
+    ) return;
     m_ytProbing=true;
     auto process=new QProcess(this);
     const int generation=m_yt.generation;
@@ -352,7 +394,7 @@ void ToolInstaller::check(Update &item) {
 QString ToolInstaller::managedHash(const Update &item) const {
     const bool yt=&item==&m_yt;
     const QString prefix=toolRoot()+(yt ? "/yt-dlp-" : "/ffmpeg-");
-    const QString suffix=yt ? "/"+ytAsset(item.path) : QStringLiteral("/bin/ffmpeg.exe");
+    const QString suffix=yt ? "/"+ytAsset(item.path) : QStringLiteral("/bin/")+Platform::executableName("ffmpeg");
     const QString path=QDir::fromNativeSeparators(item.path);
     if (!path.startsWith(prefix,Qt::CaseInsensitive) || !path.endsWith(suffix,Qt::CaseInsensitive)
             || path.size()!=prefix.size()+16+suffix.size()) return {};
@@ -397,7 +439,7 @@ void ToolInstaller::checkApi(Update &item) {
     const bool yt=&item==&m_yt;
     const QString endpoint=app ? "https://api.github.com/repos/lukinism/Kadruno/releases/latest"
                                : yt ? "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
-                              : "https://api.github.com/repos/FFmpeg-Builds/FFmpeg-Builds/releases/tags/latest";
+                              : ffApiUrl;
     QNetworkRequest request{QUrl(endpoint)};
     request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
     request.setTransferTimeout(15000);
@@ -415,9 +457,14 @@ void ToolInstaller::checkApi(Update &item) {
 }
 
 void ToolInstaller::checkReleasePage(Update &item) {
+#ifdef Q_OS_MACOS
+    const bool ff=false;
+    const QString repo=&item==&m_app ? "/lukinism/Kadruno" : &item==&m_ff ? "/binmgr/ffmpeg" : "/yt-dlp/yt-dlp";
+#else
     const bool ff=&item==&m_ff;
     const QString repo=&item==&m_app ? "/lukinism/Kadruno" : "/yt-dlp/yt-dlp";
-    QNetworkRequest request{QUrl(ff ? QString::fromLatin1(ffArchiveUrl) : "https://github.com"+repo+"/releases/latest")};
+#endif
+    QNetworkRequest request{QUrl(ff ? QString(ffArchiveUrl) : "https://github.com"+repo+"/releases/latest")};
     request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
     request.setTransferTimeout(15000);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,ff ? QNetworkRequest::NoLessSafeRedirectPolicy
@@ -470,7 +517,11 @@ void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
         const auto asset=entry.toObject();
         if (asset.value("name").toString()!=assetName) continue;
         digest=asset.value("digest").toString();
+#ifdef Q_OS_MACOS
+        version=release.value("tag_name").toString();
+#else
         version=yt ? release.value("tag_name").toString() : asset.value("updated_at").toString().left(10);
+#endif
         break;
     }
     static const QRegularExpression sha("^sha256:[a-f0-9]{64}$");
@@ -492,7 +543,7 @@ void ToolInstaller::compareExternal(Update &item,const QString &version) {
         return;
     }
     // External builds have no installer receipt. Only query the known tool names.
-    if (QFileInfo(path).fileName().compare("ffmpeg.exe",Qt::CaseInsensitive)!=0) {
+    if (QFileInfo(path).fileName().compare(Platform::executableName("ffmpeg"),Qt::CaseInsensitive)!=0) {
         publish(item,"unknown");
         return;
     }
@@ -515,6 +566,17 @@ void ToolInstaller::compareExternal(Update &item,const QString &version) {
 }
 
 QString ToolInstaller::compareVersion(bool yt,const QString &output,const QString &latest) {
+#ifdef Q_OS_MACOS
+    if (!yt && output.startsWith("ffmpeg version ")) {
+        const auto token=output.section(' ',2,2);
+        static const QRegularExpression stable("^v?([0-9]+(?:\\.[0-9]+){1,2})$");
+        const auto localMatch=stable.match(token), remoteMatch=stable.match(latest);
+        if (!localMatch.hasMatch() || !remoteMatch.hasMatch()) return "unknown";
+        const auto local=QVersionNumber::fromString(localMatch.captured(1));
+        const auto remote=QVersionNumber::fromString(remoteMatch.captured(1));
+        return local.normalized()<remote.normalized() ? "update" : "current";
+    }
+#endif
     const QString format=yt?"yyyy.MM.dd":"yyyy-MM-dd";
     const QString local=yt ? output.trimmed() : output.section(' ',2,2).left(10);
     if (!yt && !output.startsWith("ffmpeg version ")) return "unknown";
