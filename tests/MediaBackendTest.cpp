@@ -633,8 +633,10 @@ private slots:
         QVERIFY(probe.open(QIODevice::WriteOnly));
         QFile tool(temp.filePath(Platform::executableName("ffmpeg")));
         QVERIFY(tool.open(QIODevice::WriteOnly));
+#ifndef Q_OS_WIN
         QVERIFY(tool.setPermissions(tool.permissions()|QFile::ExeOwner));
         QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
+#endif
         backend.setFfmpegPath(tool.fileName());
         installer.publish(installer.m_yt,"update");
         installer.publish(installer.m_ff,"current");
@@ -902,8 +904,10 @@ private slots:
         QTRY_VERIFY(!backend.analyzing());
         QFile ff(temp.filePath(Platform::executableName("ffmpeg"))),probe(temp.filePath(Platform::executableName("ffprobe")));
         QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+#ifndef Q_OS_WIN
         QVERIFY(ff.setPermissions(ff.permissions()|QFile::ExeOwner));
         QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
+#endif
         backend.setFfmpegPath(ff.fileName());
         backend.enqueue("two","",true);
         QCOMPARE(backend.tasks().first().toMap().value("ext").toString(),QString("MKV"));
@@ -1002,8 +1006,10 @@ private slots:
         QVERIFY(backend.tasks().first().toMap().value("extractAudio").toBool());
         QFile ff(temp.filePath(Platform::executableName("ffmpeg"))),probe(temp.filePath(Platform::executableName("ffprobe")));
         QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+#ifndef Q_OS_WIN
         QVERIFY(ff.setPermissions(ff.permissions()|QFile::ExeOwner));
         QVERIFY(probe.setPermissions(probe.permissions()|QFile::ExeOwner));
+#endif
         backend.setFfmpegPath(ff.fileName());
         backend.resumeAll();
         QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
