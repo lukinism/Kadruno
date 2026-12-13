@@ -407,8 +407,8 @@ private slots:
         QVERIFY(query.next());
         QCOMPARE(query.value(0).toInt(),0);
     }
-    void platformToolPermissions() {
 #ifndef Q_OS_WIN
+    void platformToolPermissions() {
         QTemporaryDir tools;
         QVERIFY(tools.isValid());
         const auto path=tools.filePath("yt-dlp");
@@ -422,8 +422,8 @@ private slots:
         QVERIFY(backend.resolvedYtDlpPath().isEmpty());
         QVERIFY(file.setPermissions(file.permissions()|QFile::ExeOwner));
         QCOMPARE(backend.resolvedYtDlpPath(),path);
-#endif
     }
+#endif
     void selectedDownloader() {
         const auto dir=temp.filePath("custom tool");
         QVERIFY(QDir().mkpath(dir));
