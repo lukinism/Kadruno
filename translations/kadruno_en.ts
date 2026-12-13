@@ -4,6 +4,54 @@
 <context>
     <name>UI</name>
     <message>
+        <source>Скачать видео</source>
+        <translation>Download video</translation>
+    </message>
+    <message>
+        <source>Кодек</source>
+        <translation>Codec</translation>
+    </message>
+    <message>
+        <source>Видео без звука</source>
+        <translation>Video only</translation>
+    </message>
+    <message>
+        <source>Без звука</source>
+        <translation>Video only</translation>
+    </message>
+    <message>
+        <source>Будет загружен только видеопоток.</source>
+        <translation>Only the video stream will be downloaded.</translation>
+    </message>
+    <message>
+        <source>FFmpeg удалит звук без перекодирования видео. Формат файла — %1.</source>
+        <translation>FFmpeg will remove audio without re-encoding the video. Output format: %1.</translation>
+    </message>
+    <message>
+        <source>Чтобы убрать звук, установите FFmpeg и ffprobe в настройках.</source>
+        <translation>Install FFmpeg and ffprobe in Settings to remove audio.</translation>
+    </message>
+    <message>
+        <source>Нужны дополнительные программы</source>
+        <translation>Additional tools required</translation>
+    </message>
+    <message>
+        <source>Всё готово</source>
+        <translation>Ready to use</translation>
+    </message>
+    <message>
+        <source>Не удалось найти %1.</source>
+        <translation>Could not find %1.</translation>
+    </message>
+    <message>
+        <source>yt-dlp скачивает файлы, а FFmpeg обрабатывает видео и звук. Нажмите «Обновить», чтобы скачать недостающие программы с GitHub. Если они уже установлены, укажите пути в настройках.</source>
+        <translation>yt-dlp downloads files and FFmpeg processes video and audio. Click Update to download missing tools from GitHub. If they are already installed, select their paths in Settings.</translation>
+    </message>
+    <message>
+        <source>Позже</source>
+        <translation>Later</translation>
+    </message>
+    <message>
         <source>Только аудио</source>
         <translation>Audio only</translation>
     </message>

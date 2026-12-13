@@ -93,7 +93,7 @@ ApplicationWindow {
     }
 
     function changeLanguage(choice) {
-        const controls=[qualityChoice,fpsChoice,formatChoice,videoRate,audioChoice,audioRate,channelQuality]
+        const controls=[qualityChoice,fpsChoice,formatChoice,videoRate,audioChoice,audioCodec,audioRate,channelQuality]
         const selected=controls.map(c => c.currentIndex)
         switchingLanguage=true
         backend.language=choice
@@ -113,9 +113,25 @@ ApplicationWindow {
         const language=backend.uiLanguage==="ru" ? f.languageRu : f.languageEn
         const role=({original:qsTranslate("UI","Оригинал"),dub:qsTranslate("UI","Дубляж"),
                      auto:qsTranslate("UI","Автодубляж"),description:qsTranslate("UI","Аудиоописание")})[f.role]
-        const channels=({1:qsTranslate("UI","Моно"),2:qsTranslate("UI","Стерео"),6:"5.1",8:"7.1"})[f.channels]
-        return [language || qsTranslate("UI","Язык не указан"),role,f.trackName,
-                channels || (f.channels ? f.channels+qsTranslate("UI"," кан.") : "")].filter(Boolean).join(" · ")
+        return [language || qsTranslate("UI","Язык не указан"),role,f.trackName,channelLabel(f.channels)].filter(Boolean).join(" · ")
+    }
+    function channelLabel(n) {
+        if (n===1) return qsTranslate("UI","Моно")
+        if (n===2) return qsTranslate("UI","Стерео")
+        return n>2 ? n+qsTranslate("UI"," кан.") : ""
+    }
+    function codecOptions(group) {
+        const groups=[]
+        for (const f of group?.streams || []) {
+            const key=f.codec
+            let entry=groups.find(g => g.value===key)
+            if (!entry) {
+                entry={label:key || qsTranslate("UI","Не указан"),value:key,streams:[]}
+                groups.push(entry)
+            }
+            entry.streams.push(f)
+        }
+        return groups.length ? groups : [{label:"—",value:"",streams:[]}]
     }
     function qualityOptions() {
         const result=[]
@@ -149,7 +165,8 @@ ApplicationWindow {
                                       f.audioCodec,f.language,f.role,f.trackName,f.channels])
             const label=video ? [containerName(f.ext),f.codec || qsTranslate("UI","Неизвестный формат"),f.range==="SDR" ? "" : f.range,
                                  f.hasAudio ? (f.audioCodec || qsTranslate("UI","Со звуком")) : qsTranslate("UI","Звук отдельно"),
-                                 f.hasAudio ? (backend.uiLanguage==="ru" ? f.languageRu : f.languageEn) : ""]
+                                 f.hasAudio ? (backend.uiLanguage==="ru" ? f.languageRu : f.languageEn) : "",
+                                 f.hasAudio && f.channels ? channelLabel(f.channels) : ""]
                                 .filter(Boolean).join(" · ") : trackName(f)
             let group=groups.find(g => g.key === key)
             if (!group) {
@@ -165,14 +182,14 @@ ApplicationWindow {
         if (kbps>=1000) return Number((kbps/1000).toFixed(3)).toString().replace(".",backend.uiLanguage==="ru" ? "," : ".")+qsTranslate("UI"," Мбит/с")
         return Number(kbps.toFixed(1)).toString().replace(".",backend.uiLanguage==="ru" ? "," : ".")+qsTranslate("UI"," Кбит/с")
     }
-    function rateOptions(group, audio) {
+    function rateOptions(group) {
         const streams=group?.streams || []
         if (!streams.length) return [{label:"—",value:""}]
         const best=streams[0]
         const automatic=best.bitrate>0 ? qsTranslate("UI","Авто · ")+rateLabel(best.bitrate) : qsTranslate("UI","Авто")
-        const result=[{label:automatic+(audio && best.codec ? " · "+best.codec : ""),value:"",stream:best}]
+        const result=[{label:automatic,value:"",stream:best}]
         if (streams.length===1) return result
-        const labels=streams.map(f => [rateLabel(f.bitrate),audio ? f.codec : ""].filter(Boolean).join(" · "))
+        const labels=streams.map(f => rateLabel(f.bitrate))
         streams.forEach((f,i) => {
             const duplicate=labels.indexOf(labels[i])!==labels.lastIndexOf(labels[i])
             const label=labels[i]+(duplicate ? " · "+qsTranslate("UI","Вариант %1").arg(i+1) : "")
@@ -184,9 +201,12 @@ ApplicationWindow {
         return videoRate.model?.[videoRate.currentIndex]?.stream || null
     }
     readonly property bool audioSourceOnly: !backend.videoFormats.length && backend.audioFormats.length > 0
-    readonly property bool audioOnly: audioSourceOnly || audioOnlyToggle.checked
+    property string outputMode: "both"
+    readonly property bool audioOnly: audioSourceOnly || outputMode==="audio"
+    readonly property bool videoOnly: !audioSourceOnly && outputMode==="video"
+    readonly property bool stripAudio: videoOnly && !!currentVideo()?.hasAudio
     readonly property bool extractAudio: audioOnly && !backend.audioFormats.length && backend.audioSources.length > 0
-    readonly property bool integratedAudio: !audioOnly && !!currentVideo()?.hasAudio
+    readonly property bool integratedAudio: !audioOnly && !videoOnly && !!currentVideo()?.hasAudio
     function audioOptions() {
         if (!backend.audioFormats.length && audioOnly && backend.videoFormats.length) return streamGroups(backend.audioSources,false)
         if (!backend.videoFormats.length && !audioSourceOnly) return [{label:qsTranslate("UI","После анализа ссылки"),value:""}]
@@ -202,7 +222,7 @@ ApplicationWindow {
     function estimatedSize() {
         const v=currentVideo()
         const a=currentAudio()
-        const size=audioOnly ? (extractAudio ? 0 : a?.bytes)
+        const size=videoOnly ? v?.bytes : audioOnly ? (extractAudio ? 0 : a?.bytes)
                              : v?.bytes && (v.hasAudio || a?.bytes) ? v.bytes+(v.hasAudio ? 0 : a.bytes) : 0
         if (!size) return qsTranslate("UI","Размер неизвестен")
         const unit=size>=1e9 ? 1e9 : size>=1e6 ? 1e6 : 1e3
@@ -211,7 +231,7 @@ ApplicationWindow {
     }
     function pickRussian() {
         russianMissing=false
-        if (!preferRussian.checked || integratedAudio || (!audioOnly && !currentVideo()) || !audioChoice.model.length) return
+        if (videoOnly || !preferRussian.checked || integratedAudio || (!audioOnly && !currentVideo()) || !audioChoice.model.length) return
         for (let i=0; i<audioChoice.model.length; ++i) {
             if (audioChoice.model[i].originalRussian) {
                 audioChoice.currentIndex=i
@@ -590,14 +610,22 @@ ApplicationWindow {
                 UiIcon { name: "link"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                 Label { text: qsTranslate("UI","Ссылка"); color: window.muted; font.pixelSize: 15; Layout.fillWidth: true }
                 StyledCheckBox {
+                    id: videoOnlyToggle
+                    text: qsTranslate("UI","Видео без звука")
+                    font.pixelSize: 14
+                    enabled: !window.audioSourceOnly
+                    checked: window.videoOnly
+                    Layout.rightMargin: 8
+                    onToggled: { window.outputMode=checked ? "video" : "both"; Qt.callLater(window.pickRussian) }
+                }
+                StyledCheckBox {
                     id: audioOnlyToggle
                     text: qsTranslate("UI","Только аудио")
                     font.pixelSize: 14
                     Layout.rightMargin: 12
-                    property bool requested: false
-                    checked: window.audioSourceOnly || requested
+                    checked: window.audioOnly
                     enabled: !window.audioSourceOnly
-                    onToggled: { requested=checked; Qt.callLater(window.pickRussian) }
+                    onToggled: { window.outputMode=checked ? "audio" : "both"; Qt.callLater(window.pickRussian) }
                 }
                 Button {
                     id: channelButton
@@ -718,10 +746,11 @@ ApplicationWindow {
             }
             Item { Layout.preferredHeight: 2 }
 
-            RowLayout {
+            GridLayout {
                 id: videoControls
                 visible: !window.audioOnly
-                Layout.fillWidth: true; spacing: 18
+                columns: window.width>=980 ? 4 : 2
+                Layout.fillWidth: true; columnSpacing: 18; rowSpacing: 8
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 178; spacing: 6
                     RowLayout {
@@ -759,7 +788,7 @@ ApplicationWindow {
                     StyledCombo {
                         id: videoRate
                         Layout.fillWidth: true
-                        model: window.rateOptions(formatChoice.model?.[formatChoice.currentIndex],false)
+                        model: window.rateOptions(formatChoice.model?.[formatChoice.currentIndex])
                         enabled: count>1
                         onModelChanged: currentIndex=0
                     }
@@ -767,10 +796,14 @@ ApplicationWindow {
             }
             Item { Layout.preferredHeight: 1 }
 
-            RowLayout {
-                Layout.fillWidth: true; spacing: 18
+            GridLayout {
+                id: audioControls
+                visible: !window.videoOnly
+                columns: window.width>=900 ? 3 : 2
+                Layout.fillWidth: true; columnSpacing: 14; rowSpacing: 8
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 500; spacing: 6
+                    Layout.columnSpan: audioControls.columns===2 ? 2 : 1
+                    Layout.fillWidth: true; Layout.preferredWidth: 440; spacing: 6
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         UiIcon { name: "music"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
@@ -793,8 +826,25 @@ ApplicationWindow {
                     }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.preferredWidth: 285; spacing: 6
-                    Layout.alignment: Qt.AlignBottom
+                    Layout.fillWidth: true; Layout.preferredWidth: 147; spacing: 6
+                    RowLayout {
+                        Layout.preferredHeight: preferRussian.implicitHeight
+                        spacing: 8
+                        UiIcon { name: "audio-waveform"; tint: window.muted }
+                        Label { text: qsTranslate("UI","Кодек"); color: window.muted; font.pixelSize: 15 }
+                    }
+                    StyledCombo {
+                        id: audioCodec
+                        Layout.fillWidth: true
+                        model: window.integratedAudio
+                               ? [{label:window.currentVideo()?.audioCodec || "—",value:""}]
+                               : window.codecOptions(audioChoice.model?.[audioChoice.currentIndex])
+                        enabled: count>1
+                        onModelChanged: currentIndex=0
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.preferredWidth: 218; spacing: 6
                     RowLayout {
                         Layout.preferredHeight: preferRussian.implicitHeight
                         spacing: 8
@@ -806,14 +856,14 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         model: window.integratedAudio
                                ? [{label:window.rateLabel(window.currentVideo()?.audioRate),value:""}]
-                               : window.rateOptions(audioChoice.model?.[audioChoice.currentIndex],true)
-                        enabled: !window.integratedAudio && count>1
+                               : window.rateOptions(audioCodec.model?.[audioCodec.currentIndex])
+                        enabled: count>1
                         onModelChanged: currentIndex=0
                     }
                 }
             }
             Label {
-                visible: window.russianMissing
+                visible: !window.videoOnly && window.russianMissing
                 text: qsTranslate("UI","Оригинальная русская дорожка не найдена. Снимите предпочтение и выберите доступную дорожку.")
                 color: window.warning; wrapMode: Text.WordWrap; Layout.fillWidth: true
             }
@@ -826,7 +876,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 Label {
                     id: estimatedSizeLabel
-                    visible: window.audioOnly ? !!window.currentAudio() && !window.extractAudio : !!window.currentVideo()
+                    visible: window.audioOnly ? !!window.currentAudio() && !window.extractAudio : !!window.currentVideo() && !window.stripAudio
                     text: window.estimatedSize()
                     color: window.accentInk; font.pixelSize: 14; font.weight: Font.DemiBold
                 }
@@ -858,9 +908,11 @@ ApplicationWindow {
                 Button {
                     id: downloadButton
                     Layout.preferredWidth: 190; Layout.preferredHeight: 48
-                    text: window.audioOnly ? qsTranslate("UI","Скачать аудио") : qsTranslate("UI","Скачать")
+                    text: window.videoOnly ? qsTranslate("UI","Скачать видео") : window.audioOnly ? qsTranslate("UI","Скачать аудио") : qsTranslate("UI","Скачать")
                     font.pixelSize: 16; font.bold: true
-                    enabled: urlInput.text.trim() === backend.video.sourceUrl && (window.audioOnly
+                    enabled: urlInput.text.trim() === backend.video.sourceUrl && (window.videoOnly
+                             ? !!window.currentVideo() && (!window.stripAudio || !!backend.resolvedFFmpegPath)
+                             : window.audioOnly
                              ? !!window.currentAudio() && !window.russianMissing && (!window.extractAudio || !!backend.resolvedFFmpegPath)
                              : !!window.currentVideo() && (window.integratedAudio || (!window.russianMissing && !!window.currentAudio())))
                     palette.buttonText: "white"
@@ -869,7 +921,7 @@ ApplicationWindow {
                         Row {
                             anchors.centerIn: parent
                             spacing: 8
-                            UiIcon { name: "download"; width: 20; height: 20; tint: "#ffffff" }
+                            UiIcon { name: window.videoOnly ? "volume-x" : "download"; width: 20; height: 20; tint: "#ffffff" }
                             Text { text: downloadButton.text; font: downloadButton.font; color: "#ffffff"; height: 20; verticalAlignment: Text.AlignVCenter }
                         }
                     }
@@ -882,14 +934,18 @@ ApplicationWindow {
                         }
                     }
                     onClicked: backend.enqueue(window.audioOnly ? "" : window.currentVideo().id,
-                                               window.integratedAudio ? "" : window.currentAudio().id)
+                                               window.videoOnly || window.integratedAudio ? "" : window.currentAudio().id, window.videoOnly)
                 }
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 visible: window.audioOnly ? !!backend.video.sourceUrl : !!window.currentVideo()
-                text: window.audioOnly
+                text: window.videoOnly
+                      ? !window.stripAudio ? qsTranslate("UI","Будет загружен только видеопоток.")
+                        : backend.resolvedFFmpegPath ? qsTranslate("UI","FFmpeg удалит звук без перекодирования видео. Формат файла — %1.").arg(window.currentVideo().ext.toLowerCase()==="mkv" ? "MP4" : "MKV")
+                        : qsTranslate("UI","Чтобы убрать звук, установите FFmpeg и ffprobe в настройках.")
+                      : window.audioOnly
                       ? !window.currentAudio() ? qsTranslate("UI","Дорожки не найдены")
                       : window.extractAudio ? (backend.resolvedFFmpegPath
                           ? qsTranslate("UI","Звук встроен в видео. Kadruno загрузит видео, извлечёт звук через FFmpeg и удалит временный файл.")
@@ -986,7 +1042,7 @@ ApplicationWindow {
                                         asynchronous: true
                                         sourceSize.width: 320; sourceSize.height: 180
                                     }
-                                    UiIcon { anchors.centerIn: parent; visible: queueThumbnail.status !== Image.Ready; name: taskCard.modelData.task.audioOnly ? "music" : "circle-play"; tint: window.muted; size: 24; width: size; height: size }
+                                    UiIcon { anchors.centerIn: parent; visible: queueThumbnail.status !== Image.Ready; name: taskCard.modelData.task.audioOnly ? "music" : taskCard.modelData.task.videoOnly ? "volume-x" : "circle-play"; tint: window.muted; size: 24; width: size; height: size }
                                     Label {
                                         visible: !!taskCard.modelData.task.duration
                                         anchors.right: parent.right; anchors.rightMargin: 5
@@ -1007,7 +1063,7 @@ ApplicationWindow {
                                               ? [qsTranslate("UI","Только аудио"),window.containerName(taskCard.modelData.task.ext || ""),
                                                  taskCard.modelData.task.audioRate ? window.rateLabel(taskCard.modelData.task.audioRate) : "",
                                                  window.stateLabel(taskCard.modelData.task.state)].filter(Boolean).join("   ·   ")
-                                              : (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
+                                              : (taskCard.modelData.task.videoOnly ? qsTranslate("UI","Без звука")+"   ·   " : "") + (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
                                               (taskCard.modelData.task.fps ? "   ·   " + qsTranslate("UI","%1 кадров/с").arg(taskCard.modelData.task.fps) : "") +
                                               "   ·   " + window.stateLabel(taskCard.modelData.task.state)
                                         color: window.muted; font.pixelSize: 12
@@ -1336,7 +1392,7 @@ ApplicationWindow {
         anchors.margins: 18
         z: 100
         width: 336; height: 82; radius: 14
-        visible: !settingsPopup.visible && !changelogPopup.visible && (window.showAppUpdate || (window.unseenUpdate && !installer.busy))
+        visible: !setupPopup.visible && !settingsPopup.visible && !changelogPopup.visible && (window.showAppUpdate || (window.unseenUpdate && !installer.busy))
         color: updateLink.hovered ? window.accentHover : window.accentSoft
         border.color: window.accentLine
         Button {
@@ -1370,8 +1426,74 @@ ApplicationWindow {
         }
     }
 
+    function showReleaseNotes() {
+        if (backend.changelogPending()) changelogPopup.open()
+    }
     Component.onCompleted: {
-        if (backend.changelogPending()) Qt.callLater(changelogPopup.open)
+        if (backend.firstToolCheck() && setupPopup.missing.length) Qt.callLater(setupPopup.open)
+        else Qt.callLater(window.showReleaseNotes)
+    }
+
+    Popup {
+        id: setupPopup
+        readonly property string missing: [!backend.resolvedYtDlpPath ? "yt-dlp" : "",
+                                          !backend.resolvedFFmpegPath ? "FFmpeg + ffprobe" : ""].filter(Boolean).join(qsTranslate("UI"," и "))
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(470,window.width-48)
+        height: setupBody.implicitHeight+48
+        modal: true
+        focus: true
+        padding: 24
+        closePolicy: installer.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+        background: Rectangle { radius: 18; color: window.popup; border.color: window.strongLine }
+        onClosed: Qt.callLater(window.showReleaseNotes)
+        ColumnLayout {
+            id: setupBody
+            width: parent.width
+            spacing: 15
+            RowLayout {
+                spacing: 10
+                UiIcon { name: setupPopup.missing ? "download" : "check"; tint: window.accentInk }
+                Label {
+                    text: setupPopup.missing ? qsTranslate("UI","Нужны дополнительные программы") : qsTranslate("UI","Всё готово")
+                    color: window.ink; font.pixelSize: 19; font.bold: true
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                }
+            }
+            Label {
+                visible: !!setupPopup.missing
+                text: qsTranslate("UI","Не удалось найти %1.").arg(setupPopup.missing)
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: window.warning; font.pixelSize: 15
+            }
+            Label {
+                visible: !installer.busy && !!setupPopup.missing
+                text: qsTranslate("UI","yt-dlp скачивает файлы, а FFmpeg обрабатывает видео и звук. Нажмите «Обновить», чтобы скачать недостающие программы с GitHub. Если они уже установлены, укажите пути в настройках.")
+                color: window.secondary; Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 14
+            }
+            Label {
+                visible: installer.status.length>0
+                text: installer.status; textFormat: Text.PlainText
+                Layout.fillWidth: true; wrapMode: Text.Wrap; color: window.secondary
+            }
+            ProgressBar { Layout.fillWidth: true; visible: installer.busy; from: 0; to: 100; value: installer.progress }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                DialogButton {
+                    id: deferSetup
+                    text: installer.busy ? qsTranslate("UI","Отмена") : setupPopup.missing ? qsTranslate("UI","Позже") : qsTranslate("UI","Закрыть")
+                    onClicked: installer.busy ? installer.cancel() : setupPopup.close()
+                }
+                DialogButton {
+                    id: installMissing
+                    visible: !!setupPopup.missing && !installer.busy
+                    text: qsTranslate("UI","Обновить")
+                    palette.buttonText: "white"
+                    background: Rectangle { radius: 9; color: installMissing.hovered ? window.primaryHover : window.primary }
+                    onClicked: installer.installMissing(!backend.resolvedYtDlpPath,!backend.resolvedFFmpegPath)
+                }
+            }
+        }
     }
 
     Popup {

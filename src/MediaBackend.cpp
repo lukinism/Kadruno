@@ -311,6 +311,13 @@ QString MediaBackend::changelogKey() {
     return "changelog/"+QCoreApplication::applicationVersion()+"/"+QString::fromLatin1(id);
 }
 
+bool MediaBackend::firstToolCheck() {
+    QSettings settings;
+    if (settings.value("initialToolCheck",false).toBool()) return false;
+    settings.setValue("initialToolCheck",true);
+    return true;
+}
+
 bool MediaBackend::changelogPending() const {
     return !releaseNotes().array().isEmpty() && !QSettings().value(changelogKey(),false).toBool();
 }
@@ -600,12 +607,22 @@ QVariantList MediaBackend::audioSources() const {
     return m_audios.isEmpty() ? FormatSelector::audios(m_info,FormatSelector::systemLanguage(),true) : m_audios;
 }
 
-void MediaBackend::enqueue(const QString &videoId,const QString &audioId) {
+void MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool videoOnly) {
     const bool audioOnly=videoId.isEmpty() && !audioId.isEmpty();
     const bool extract=audioOnly && m_audios.isEmpty();
     Selection selection;
     QVariantMap track;
-    if (audioOnly) {
+    if (videoOnly) {
+        for (const auto &source:m_videos) {
+            if (source.toMap().value("id").toString()==videoId) {track=source.toMap();break;}
+        }
+        if (track.isEmpty() || !audioId.isEmpty()) {
+            setError(QCoreApplication::translate("UI","Выбранный видеоформат недоступен."));
+            return;
+        }
+        selection.videoId=videoId;
+        selection.estimatedBytes=track.value("bytes").toLongLong();
+    } else if (audioOnly) {
         for (const auto &source:audioSources()) {
             if (source.toMap().value("id").toString()==audioId) {track=source.toMap();break;}
         }
@@ -639,7 +656,14 @@ void MediaBackend::enqueue(const QString &videoId,const QString &audioId) {
         if (f.value("id").toString()==selection.videoId) {
             if (f.value("height").toInt()>0) t.insert("quality",QString::number(f.value("height").toInt())+"p");
             t.insert("fps",f.value("fps"));
-            t.insert("ext",f.value("ext").toString().toUpper());
+            auto ext=f.value("ext").toString().toUpper();
+            if (videoOnly) {
+                t.insert("videoOnly",true);
+                const bool strip=f.value("hasAudio").toBool();
+                t.insert("stripAudio",strip);
+                if (strip) ext=ext=="MKV" ? "MP4" : "MKV";
+            }
+            t.insert("ext",ext);
             break;
         }
     }
@@ -720,14 +744,30 @@ void MediaBackend::startNext() {
             continue;
         }
         const bool audioOnly=t.value("audioOnly").toBool();
-        const QString output=audioOnly ? "%(title).170B [%(id)s] [audio-%(format_id)s].%(ext)s"
+        const bool videoOnly=t.value("videoOnly").toBool();
+        const QString output=videoOnly ? "%(title).170B [%(id)s] [silent-%(format_id)s].%(ext)s"
+            : audioOnly ? "%(title).170B [%(id)s] [audio-%(format_id)s].%(ext)s"
             : t.contains("targetHeight") ? "%(title).120B [%(id)s].%(ext)s" : "%(title).200B [%(id)s].%(ext)s";
         QStringList args={"--newline","--progress","--no-playlist","--continue","--no-overwrites",
             "--print","after_move:KD_FILE:%(filepath)j",
             "--progress-template","download:KD_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.tmpfilename)j|%(progress.filename)j",
             "--paths",folder,"--output",output};
         const QString v=t.value("videoId").toString(),a=t.value("audioId").toString();
-        if (audioOnly) {
+        if (videoOnly) {
+            const bool strip=t.value("stripAudio").toBool();
+            const auto ffmpeg=resolvedFFmpegPath();
+            if (strip && ffmpeg.isEmpty()) {
+                updateTask(i,{{"state","Ошибка"},{"error",QCoreApplication::translate("UI","Чтобы убрать звук, установите FFmpeg и ffprobe в настройках.")}});
+                continue;
+            }
+            args << "--ignore-config" << "--format" << (strip ? v : v+"[acodec=none]");
+            if (strip) {
+                // A different container forces VideoRemuxer to run even for MKV input.
+                args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath()
+                     << "--remux-video" << "mkv>mp4/mkv"
+                     << "--postprocessor-args" << "VideoRemuxer+ffmpeg_o:-an";
+            }
+        } else if (audioOnly) {
             const bool extract=t.value("extractAudio").toBool();
             const QString ffmpeg=resolvedFFmpegPath();
             if (extract && ffmpeg.isEmpty()) {

@@ -1,46 +1,46 @@
 [
   {
-    "icon": "music",
+    "icon": "volume-x",
     "ru": {
-      "title": "Только аудио",
-      "text": "Выберите дорожку и битрейт. Если звук встроен в видео, Kadruno извлечёт его с помощью FFmpeg."
+      "title": "Видео без звука",
+      "text": "Теперь можно скачать только видеопоток. Если звук встроен, FFmpeg удалит его без перекодирования видео."
     },
     "en": {
-      "title": "Audio only",
-      "text": "Pick an audio track and bitrate. If the audio is embedded in a video, Kadruno extracts it using FFmpeg."
+      "title": "Video only",
+      "text": "Select Video only to save a silent video. If the audio is embedded, FFmpeg removes it without re-encoding the video."
     }
   },
   {
-    "icon": "refresh-cw",
+    "icon": "audio-waveform",
     "ru": {
-      "title": "Проверка обновлений",
-      "text": "Проверка обновлений yt-dlp и FFmpeg работает и при ограничениях GitHub API, если вы установили их через Kadruno."
+      "title": "Сначала кодек, затем битрейт",
+      "text": "Выберите аудиодорожку и кодек. Kadruno покажет доступные битрейты. Число каналов указано в названии дорожки."
     },
     "en": {
-      "title": "More reliable update checks",
-      "text": "If you installed yt-dlp and FFmpeg through Kadruno, update checks still work when GitHub limits API requests."
+      "title": "Choose the codec before the bitrate",
+      "text": "Pick a track and codec to see the available bitrates. Channel information appears in the track name."
     }
   },
   {
-    "icon": "layers",
+    "icon": "download",
     "ru": {
-      "title": "Новые иконки",
-      "text": "Обновили значки в обеих темах. Теперь у настроек, очереди и кнопок окна единый стиль Lucide."
+      "title": "Помощь при первом запуске",
+      "text": "Если не хватает yt-dlp или FFmpeg, нажмите «Обновить» в окне предупреждения. Kadruno скачает только недостающие программы."
     },
     "en": {
-      "title": "New icons",
-      "text": "Settings, queue actions and window controls now use Lucide icons in both themes."
+      "title": "First launch setup",
+      "text": "If yt-dlp or FFmpeg is missing, click Update in the startup prompt. Kadruno downloads only the missing tools."
     }
   },
   {
     "icon": "check",
     "ru": {
       "title": "Мелкие исправления",
-      "text": "Выровняли поля аудио и добавили подписи кнопок окна для экранных дикторов."
+      "text": "В узком окне настройки видео и звука теперь располагаются в два ряда, чтобы подписи оставались видны."
     },
     "en": {
       "title": "Minor fixes",
-      "text": "Aligned audio controls and added screen reader labels to window buttons."
+      "text": "Video and audio controls now wrap to two rows in narrow windows to keep labels readable."
     }
   }
 ]

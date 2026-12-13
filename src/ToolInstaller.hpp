@@ -36,6 +36,7 @@ public:
     bool busy() const { return m_tool!=Tool::None; }
     int progress() const { return m_progress; }
     QString status() const { return m_status; }
+    Q_INVOKABLE void installMissing(bool yt,bool ff);
     Q_INVOKABLE void installYtDlp();
     Q_INVOKABLE void installFFmpeg();
     Q_INVOKABLE void cancel();
@@ -92,6 +93,7 @@ private:
     QByteArray m_checksumData,m_expectedHash,m_listing;
     QString m_archivePath,m_ffmpegEntry,m_ffprobeEntry,m_status;
     QStringList m_runtimeEntries;
+    bool m_installFfNext=false;
     Tool m_tool=Tool::None;
     Phase m_phase=Phase::Idle;
     int m_progress=0;

@@ -6,11 +6,11 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.4.0/Kadruno-0.4.0-win-x64.zip">⬇ Download for Windows x64 · v0.4.0</a></strong><br>
-  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.4.0">Release notes</a> · <a href="LICENSE">MIT</a>
+  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip">⬇ Download for Windows x64 · v0.5.0</a></strong><br>
+  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.5.0">Release notes</a> · <a href="LICENSE">MIT</a>
 </p>
 
-**Kadruno** is a Windows app for downloading videos, individual audio tracks and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the audio language and bitrate. For video, you can also select the resolution, frame rate and format. Kadruno estimates the file size when available.
+**Kadruno** is a Windows app for saving videos with or without sound and downloading individual audio tracks. Choose the resolution, frame rate, language, codec and bitrate. Kadruno uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download individual files and entire channels and [FFmpeg](https://ffmpeg.org/) to process video and audio.
 
 [Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [Release guide](docs/RELEASING.md)
 
@@ -21,28 +21,34 @@
 
 [Light theme](docs/screenshots/light-en.png) · [Dark theme](docs/screenshots/dark-en.png)
 
-## What’s new in 0.4.0
+## What’s new in 0.5.0
 
-- **Audio only.** Save a single track without video. Pick an available source bitrate or let Kadruno extract embedded audio with FFmpeg.
-- **Update checks.** Kadruno can check the yt-dlp and FFmpeg builds it installed against release checksums even when GitHub limits API requests.
-- **New icons.** Window controls, settings and the queue now use Lucide vector icons in both themes.
-- **Minor fixes.** Audio controls are aligned and window buttons have screen reader labels.
+- **Video only.** Download a separate video stream when available. For videos with embedded audio, FFmpeg removes the audio track without re-encoding the video.
+- **Audio selection.** Choose a track and codec, then pick an available bitrate. Track names show Mono, Stereo or the channel count when the source provides it.
+- **First launch.** If yt-dlp or FFmpeg with ffprobe is missing, Kadruno offers to download the missing tools in one click.
+- **Minor fixes.** Video and audio controls now wrap to two rows in narrow windows.
 
-[Release notes](docs/releases/v0.4.0.md) · [In-app changelog](docs/screenshots/notes-en.png)
+[Release notes](docs/releases/v0.5.0.md) · [In-app changelog](docs/screenshots/notes-en.png)
 
 **Upgrading from earlier versions.** Close Kadruno, extract the new archive into a separate folder and run `Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
 
 ## Getting started
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.4.0/Kadruno-0.4.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
-2. Open settings with ⚙. Install **yt-dlp** and **FFmpeg**, or enter the paths to existing installations. Keep `ffprobe.exe` next to `ffmpeg.exe`.
-3. Paste a URL and click **Analyze**. Select a resolution, FPS, format, audio track, bitrate and destination folder. Click **Download**.
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.5.0/Kadruno-0.5.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
+2. Click **Update** in the [first launch prompt](docs/screenshots/setup-en.png) to install missing tools. If you already have them, click **Later** and set their paths in Settings. Keep `ffprobe.exe` next to `ffmpeg.exe`.
+3. Paste a URL and click **Analyze**. To keep both video and audio, leave both mode checkboxes unchecked. Choose your settings and folder, then click **Download**.
 
-The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.4.0) include its SHA-256 checksum. This release is unsigned.
+The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.5.0) include its SHA-256 checksum. This release is unsigned.
+
+## How to save video without sound
+
+For a single URL, enable **Video only**, select the quality and click **Download video**. If the audio is embedded, Kadruno needs FFmpeg and shows the output format (MKV or MP4) below the download controls.
+
+![Video only in Kadruno](docs/screenshots/silent-en.png)
 
 ## How to save audio only
 
-For a single link, enable **Audio only**, choose the track and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe. Channel downloads and TXT imports are unchanged.
+For a single link, enable **Audio only**, choose the track, codec and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe. Channel downloads and TXT imports are unchanged.
 
 ![Audio only with track and bitrate selection](docs/screenshots/audio-en.png)
 

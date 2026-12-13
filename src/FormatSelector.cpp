@@ -111,7 +111,7 @@ QVariantList FormatSelector::videos(const QJsonObject &info) {
             {"codec",codecName(value(f,"vcodec"))},{"ext",value(f,"ext")},
             {"range",value(f,"dynamic_range")},
             {"bitrate",streamRate(f,true)},{"audioRate",hasAudio(f)?streamRate(f,false):0},
-            {"audioCodec",codecName(value(f,"acodec"))},
+            {"audioCodec",codecName(value(f,"acodec"))},{"channels",f.value("audio_channels").toInt()},
             {"bytes",bytes},{"hasAudio",hasAudio(f)}});
         result.append(stream);
     }

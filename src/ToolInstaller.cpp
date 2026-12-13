@@ -53,6 +53,11 @@ QString ToolInstaller::ytAsset(const QString &path) {
     return QFileInfo(path).fileName().compare("yt-dlp_x86.exe",Qt::CaseInsensitive)==0
         ? QStringLiteral("yt-dlp_x86.exe") : QStringLiteral("yt-dlp.exe");
 }
+void ToolInstaller::installMissing(bool yt,bool ff) {
+    if (busy() || (!yt && !ff)) return;
+    begin(yt ? Tool::YtDlp : Tool::FFmpeg);
+    m_installFfNext=yt && ff && busy();
+}
 void ToolInstaller::installYtDlp() {begin(Tool::YtDlp);}
 void ToolInstaller::installFFmpeg() {begin(Tool::FFmpeg);}
 void ToolInstaller::begin(Tool tool) {
@@ -261,8 +266,13 @@ void ToolInstaller::complete(const QString &path) {
     if (&item==&m_yt) probeYtVersion();
     publish(item,"current");
     emit installed(toolName,dir+relative);
+    if (m_installFfNext) {
+        m_installFfNext=false;
+        installFFmpeg();
+    }
 }
 void ToolInstaller::fail(const QString &message) {
+    m_installFfNext=false;
     m_idleTimer.stop();
     if (m_reply) {
         auto *reply=m_reply;

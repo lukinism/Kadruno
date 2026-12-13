@@ -30,11 +30,12 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
-        QCoreApplication::setApplicationVersion("0.4.0");
+        QCoreApplication::setApplicationVersion("0.5.0");
         QSettings settings;
         settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
         settings.remove("browser");
+        settings.setValue("initialToolCheck",true);
         settings.setValue("queuePaused",true);
         settings.setValue("downloadFolder",temp.path());
         settings.setValue("ytDlpPath",QCoreApplication::applicationFilePath());
@@ -46,7 +47,7 @@ private slots:
     void changelogOnFirstRun() {
         QSettings settings;
         settings.remove("changelog");
-        settings.setValue("changelog/0.3.0/previous",true);
+        settings.setValue("changelog/0.4.0/previous",true);
         const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
         for (const bool first : {true,false}) {
             MediaBackend backend;
@@ -96,7 +97,7 @@ private slots:
             QTRY_VERIFY(!notes->property("visible").toBool());
             if (!first) {
                 QVERIFY(popup->property("visible").toBool());
-                QCoreApplication::setApplicationVersion("0.4.1");
+                QCoreApplication::setApplicationVersion("0.5.1");
                 QVERIFY(backend.changelogPending());
             }
         }
@@ -492,8 +493,13 @@ private slots:
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,pos);
             QCoreApplication::processEvents();
         };
+        QSignalSpy rendered(window,&QQuickWindow::frameSwapped);
         click(settings);
         QTRY_VERIFY(combo->isVisible());
+        // Wait for the popup layout to settle before mapping the next click.
+        rendered.clear();
+        window->update();
+        QTRY_VERIFY(!rendered.isEmpty());
         auto browsers=qobject_cast<QQuickItem *>(context->objectForName("browserChoice"));
         QVERIFY(browsers);
         QTRY_COMPARE(browsers->property("count").toInt(),int(backend.browsers().size()+1));
@@ -711,6 +717,146 @@ private slots:
         QCOMPARE(audioRate->property("currentIndex").toInt(),0);
         QVERIFY(size->property("text").toString().contains("64,9"));
     }
+    void firstToolWarning() {
+        QSettings settings;
+        settings.remove("initialToolCheck");
+        settings.setValue("ytDlpPath",temp.filePath("missing-ytdlp.exe"));
+        settings.setValue("ffmpegPath",QCoreApplication::applicationFilePath());
+        for (const bool first:{true,false}) {
+            MediaBackend backend;
+            ToolInstaller installer;
+            QQmlApplicationEngine engine;
+            engine.rootContext()->setContextProperty("backend",&backend);
+            engine.rootContext()->setContextProperty("installer",&installer);
+            engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+            QVERIFY(!engine.rootObjects().isEmpty());
+            auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            auto ctx=qmlContext(win);
+            auto popup=ctx->objectForName("setupPopup");
+            QVERIFY(popup && ctx->objectForName("installMissing"));
+            QVERIFY(QTest::qWaitForWindowExposed(win));
+            if (first) {
+                QTRY_VERIFY(popup->property("opened").toBool());
+                QVERIFY(popup->property("missing").toString().contains("yt-dlp"));
+                QVERIFY(popup->property("missing").toString().contains("ffprobe"));
+                const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+                if (!previews.isEmpty()) {
+                    backend.m_folder="D:/Downloads";
+                    emit backend.settingsChanged();
+                    QTest::qWait(250);
+                    QVERIFY(win->grabWindow().save(previews+"/setup.png"));
+                    connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
+                    backend.setLanguage("en");
+                    QTest::qWait(250);
+                    QVERIFY(win->grabWindow().save(previews+"/setup-en.png"));
+                    backend.setLanguage("ru");
+                }
+                backend.setYtDlpPath(QCoreApplication::applicationFilePath());
+                QVERIFY(!popup->property("missing").toString().contains("yt-dlp"));
+                QVERIFY(QMetaObject::invokeMethod(ctx->objectForName("deferSetup"),"click"));
+                QTRY_VERIFY(!popup->property("visible").toBool());
+            } else QVERIFY(!popup->property("visible").toBool());
+        }
+        settings.remove("ffmpegPath");
+    }
+    void channelAndSilentSelection() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto ctx=qmlContext(win);
+        QVERIFY(!ctx->objectForName("audioChannels"));
+        const auto tracks=ctx->objectForName("audioChoice");
+        const auto codec=ctx->objectForName("audioCodec");
+        const auto rate=ctx->objectForName("audioRate");
+        const auto silent=ctx->objectForName("videoOnlyToggle");
+        const auto download=ctx->objectForName("downloadButton");
+        QVERIFY(tracks && codec && rate && silent && download);
+        const QString url="https://example.org/a";
+        ctx->objectForName("urlInput")->setProperty("text",url);
+        backend.analyze(url);
+        QTRY_VERIFY(!backend.analyzing());
+        QCOMPARE(tracks->property("count").toInt(),3);
+        QVERIFY(tracks->property("displayText").toString().contains(QStringLiteral("Стерео")));
+        QCOMPARE(codec->property("count").toInt(),2);
+        codec->setProperty("currentIndex",1);
+        QCOMPARE(codec->property("currentValue").toString(),QString("Opus"));
+        QCOMPARE(rate->property("count").toInt(),1);
+        QVERIFY(rate->property("displayText").toString().contains("160"));
+        QVERIFY(QMetaObject::invokeMethod(download,"click"));
+        QCOMPARE(backend.tasks().last().toMap().value("audioId").toString(),QString("stereoOpus"));
+        backend.removeTask(backend.tasks().last().toMap().value("id").toString());
+        tracks->setProperty("currentIndex",1);
+        QVERIFY(tracks->property("displayText").toString().contains(QStringLiteral("6 кан.")));
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            backend.m_folder="D:/Downloads";
+            emit backend.settingsChanged();
+            win->resize(760,720);
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/narrow.png"));
+            win->resize(1080,700);
+            backend.m_folder=temp.path();
+            emit backend.settingsChanged();
+        }
+        QCOMPARE(codec->property("currentValue").toString(),QString("AAC"));
+        tracks->setProperty("currentIndex",2);
+        QVERIFY(tracks->property("displayText").toString().contains(QStringLiteral("Моно")));
+        QCOMPARE(codec->property("currentValue").toString(),QString("Opus"));
+        QVERIFY(QMetaObject::invokeMethod(ctx->objectForName("audioOnlyToggle"),"click"));
+        QVERIFY(QMetaObject::invokeMethod(silent,"click"));
+        QVERIFY(!ctx->objectForName("audioOnlyToggle")->property("checked").toBool());
+        QVERIFY(!ctx->objectForName("audioControls")->property("visible").toBool());
+        QVERIFY(download->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(download,"click"));
+        auto task=backend.tasks().last().toMap();
+        QVERIFY(task.value("videoOnly").toBool());
+        QVERIFY(task.value("audioId").toString().isEmpty());
+        QVERIFY(!task.value("stripAudio").toBool());
+        if (!previews.isEmpty()) {
+            backend.m_folder="D:/Downloads";
+            emit backend.settingsChanged();
+            QTest::qWait(250);
+            task["title"]=QStringLiteral("Камчатка с высоты — Тихий океан");
+            backend.m_tasks.last()=task;
+            emit backend.tasksChanged();
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/silent.png"));
+            connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
+            backend.setLanguage("en");
+            task["title"]="Kamchatka from above — Pacific Ocean";
+            backend.m_tasks.last()=task;
+            emit backend.tasksChanged();
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/silent-en.png"));
+            backend.setLanguage("ru");
+            backend.m_folder=temp.path();
+            emit backend.settingsChanged();
+        }
+        QVERIFY(QMetaObject::invokeMethod(ctx->objectForName("audioOnlyToggle"),"click"));
+        QVERIFY(!silent->property("checked").toBool());
+        backend.resumeAll();
+        QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
+        QVERIFY(backend.m_download.arguments().contains("vHigh[acodec=none]"));
+        QVERIFY(!backend.m_download.arguments().contains("--remux-video"));
+    }
+    void removeEmbeddedSound() {
+        MediaBackend backend;
+        backend.analyze("https://example.org/a");
+        QTRY_VERIFY(!backend.analyzing());
+        QFile ff(temp.filePath("ffmpeg.exe")),probe(temp.filePath("ffprobe.exe"));
+        QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+        backend.setFfmpegPath(ff.fileName());
+        backend.enqueue("two","",true);
+        QCOMPARE(backend.tasks().first().toMap().value("ext").toString(),QString("MKV"));
+        backend.resumeAll();
+        QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
+        QVERIFY(backend.m_download.arguments().contains("VideoRemuxer+ffmpeg_o:-an"));
+    }
     void audioOnlySelection() {
         {
             MediaBackend backend;
@@ -857,9 +1003,12 @@ int main(int argc,char **argv) {
         puts(R"({"duration":100,"formats":[
             {"format_id":"vLow","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":2000},
             {"format_id":"vHigh","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":5000},
-            {"format_id":"aLow","ext":"m4a","vcodec":"none","acodec":"aac","abr":128,"language":"ru","format_note":"low, original"},
-            {"format_id":"aHigh","ext":"webm","vcodec":"none","acodec":"opus","abr":192,"language":"ru","format_note":"medium, original"},
-            {"format_id":"two","height":720,"fps":30,"ext":"mp4","vcodec":"av01","acodec":"aac"}
+            {"format_id":"aLow","audio_channels":2,"ext":"m4a","vcodec":"none","acodec":"aac","abr":128,"language":"ru","format_note":"low, original"},
+            {"format_id":"aHigh","audio_channels":2,"ext":"m4a","vcodec":"none","acodec":"aac","abr":192,"language":"ru","format_note":"medium, original"},
+            {"format_id":"stereoOpus","audio_channels":2,"ext":"webm","vcodec":"none","acodec":"opus","abr":160,"language":"ru","format_note":"original"},
+            {"format_id":"mono","audio_channels":1,"ext":"webm","vcodec":"none","acodec":"opus","abr":64,"language":"ru","format_note":"original"},
+            {"format_id":"surround","audio_channels":6,"ext":"m4a","vcodec":"none","acodec":"aac","abr":144,"language":"ru","format_note":"original"},
+            {"format_id":"two","audio_channels":2,"height":720,"fps":30,"ext":"mp4","vcodec":"av01","acodec":"aac"}
         ]})");
         return 0;
     }

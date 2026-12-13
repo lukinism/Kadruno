@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Статус · Status.** Kadruno v0.4.0 распространяется без цифровой подписи. Интеграция SignPath отключена до одобрения и настройки. Kadruno v0.4.0 is unsigned. SignPath integration is disabled pending approval and configuration.
+**Статус · Status.** Kadruno v0.5.0 распространяется без цифровой подписи. Интеграция SignPath отключена до одобрения и настройки. Kadruno v0.5.0 is unsigned. SignPath integration is disabled pending approval and configuration.
 
 ## Roles and controls
 

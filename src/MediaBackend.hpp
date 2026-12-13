@@ -64,7 +64,8 @@ public:
     Q_INVOKABLE void analyze(const QString &url);
     Q_INVOKABLE void scanChannel(const QString &url,int targetHeight);
     Q_INVOKABLE void cancelChannel();
-    Q_INVOKABLE void enqueue(const QString &videoId,const QString &audioId);
+    Q_INVOKABLE bool firstToolCheck();
+    Q_INVOKABLE void enqueue(const QString &videoId,const QString &audioId,bool videoOnly=false);
     Q_INVOKABLE void cancel(int index);
     Q_INVOKABLE void retry(int index);
     Q_INVOKABLE void pauseTask(const QString &id);
