@@ -1,46 +1,46 @@
 [
   {
-    "icon": "link",
-    "ru": {
-      "title": "Браузер для ссылок",
-      "text": "В настройках можно выбрать один из установленных браузеров. По умолчанию ссылки открываются в системном."
-    },
-    "en": {
-      "title": "Choose a browser",
-      "text": "Choose an installed browser in Settings or keep opening links in your system default."
-    }
-  },
-  {
-    "icon": "download",
-    "ru": {
-      "title": "Выбор версии yt-dlp",
-      "text": "Выберите yt-dlp_x86.exe из «Загрузок» или укажите свой файл. Версия появится в настройках."
-    },
-    "en": {
-      "title": "Choose your yt-dlp build",
-      "text": "Select yt-dlp_x86.exe from Downloads or choose another file. You’ll see its version in Settings."
-    }
-  },
-  {
-    "icon": "monitor",
-    "ru": {
-      "title": "Переключение языка",
-      "text": "Исправили выбор языка мышью. Интерфейс меняется сразу, а выбранные дорожка и битрейт сохраняются."
-    },
-    "en": {
-      "title": "Switch languages instantly",
-      "text": "Selecting a language with the mouse now works immediately and keeps your audio track and bitrate selections."
-    }
-  },
-  {
     "icon": "music",
     "ru": {
-      "title": "Аудиодорожки и форматы",
-      "text": "Дорожки на языке системы идут первыми. В списках теперь видны названия кодеков и типы озвучки."
+      "title": "Только аудио",
+      "text": "Выберите дорожку и битрейт. Если звук встроен в видео, Kadruno извлечёт его с помощью FFmpeg."
     },
     "en": {
-      "title": "Audio tracks and formats",
-      "text": "Tracks in your system language appear first. The lists show readable codec names and audio track types."
+      "title": "Audio only",
+      "text": "Pick an audio track and bitrate. If the audio is embedded in a video, Kadruno extracts it using FFmpeg."
+    }
+  },
+  {
+    "icon": "refresh-cw",
+    "ru": {
+      "title": "Проверка обновлений",
+      "text": "Проверка обновлений yt-dlp и FFmpeg работает и при ограничениях GitHub API, если вы установили их через Kadruno."
+    },
+    "en": {
+      "title": "More reliable update checks",
+      "text": "If you installed yt-dlp and FFmpeg through Kadruno, update checks still work when GitHub limits API requests."
+    }
+  },
+  {
+    "icon": "layers",
+    "ru": {
+      "title": "Новые иконки",
+      "text": "Обновили значки в обеих темах. Теперь у настроек, очереди и кнопок окна единый стиль Lucide."
+    },
+    "en": {
+      "title": "New icons",
+      "text": "Settings, queue actions and window controls now use Lucide icons in both themes."
+    }
+  },
+  {
+    "icon": "check",
+    "ru": {
+      "title": "Мелкие исправления",
+      "text": "Выровняли поля аудио и добавили подписи кнопок окна для экранных дикторов."
+    },
+    "en": {
+      "title": "Minor fixes",
+      "text": "Aligned audio controls and added screen reader labels to window buttons."
     }
   }
 ]

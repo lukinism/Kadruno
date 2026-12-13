@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
 
 ApplicationWindow {
     id: window
@@ -184,9 +183,13 @@ ApplicationWindow {
     function currentVideo() {
         return videoRate.model?.[videoRate.currentIndex]?.stream || null
     }
-    readonly property bool integratedAudio: !!currentVideo()?.hasAudio
+    readonly property bool audioSourceOnly: !backend.videoFormats.length && backend.audioFormats.length > 0
+    readonly property bool audioOnly: audioSourceOnly || audioOnlyToggle.checked
+    readonly property bool extractAudio: audioOnly && !backend.audioFormats.length && backend.audioSources.length > 0
+    readonly property bool integratedAudio: !audioOnly && !!currentVideo()?.hasAudio
     function audioOptions() {
-        if (!backend.videoFormats.length) return [{label:qsTranslate("UI","После анализа ссылки"),value:""}]
+        if (!backend.audioFormats.length && audioOnly && backend.videoFormats.length) return streamGroups(backend.audioSources,false)
+        if (!backend.videoFormats.length && !audioSourceOnly) return [{label:qsTranslate("UI","После анализа ссылки"),value:""}]
         if (integratedAudio) {
             const f=currentVideo()
             return [{label:[qsTranslate("UI","Встроенная дорожка"),f.language ? trackName(f) : "",f.audioCodec].filter(Boolean).join(" · "),value:""}]
@@ -199,15 +202,16 @@ ApplicationWindow {
     function estimatedSize() {
         const v=currentVideo()
         const a=currentAudio()
-        if (!v || !v.bytes || (!v.hasAudio && !a?.bytes)) return qsTranslate("UI","Размер неизвестен")
-        const size=v.bytes+(v.hasAudio ? 0 : a.bytes)
+        const size=audioOnly ? (extractAudio ? 0 : a?.bytes)
+                             : v?.bytes && (v.hasAudio || a?.bytes) ? v.bytes+(v.hasAudio ? 0 : a.bytes) : 0
+        if (!size) return qsTranslate("UI","Размер неизвестен")
         const unit=size>=1e9 ? 1e9 : size>=1e6 ? 1e6 : 1e3
         return "≈ "+(size/unit).toLocaleString(Qt.locale(backend.uiLanguage),"f",unit===1e9 ? 2 : 1)
                +(unit===1e9 ? qsTranslate("UI"," ГБ") : unit===1e6 ? qsTranslate("UI"," МБ") : qsTranslate("UI"," КБ"))
     }
     function pickRussian() {
         russianMissing=false
-        if (!preferRussian.checked || !currentVideo() || currentVideo().hasAudio) return
+        if (!preferRussian.checked || integratedAudio || (!audioOnly && !currentVideo()) || !audioChoice.model.length) return
         for (let i=0; i<audioChoice.model.length; ++i) {
             if (audioChoice.model[i].originalRussian) {
                 audioChoice.currentIndex=i
@@ -279,18 +283,10 @@ ApplicationWindow {
             radius: 5
             color: optionBox.checked ? window.primary : window.popup
             border.color: optionBox.visualFocus ? window.accent : optionBox.checked ? window.primary : window.strongLine
-            Shape {
-                anchors.centerIn: parent; width: 12; height: 12
+            UiIcon {
+                anchors.centerIn: parent; width: 15; height: 15
+                name: "check"; weight: 3; tint: "white"
                 visible: optionBox.checked
-                ShapePath {
-                    strokeColor: "#ffffff"; strokeWidth: 2
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    fillColor: "transparent"
-                    startX: 2; startY: 6
-                    PathLine { x: 5; y: 9 }
-                    PathLine { x: 10; y: 3 }
-                }
             }
         }
         contentItem: Text {
@@ -342,51 +338,6 @@ ApplicationWindow {
         }
     }
 
-    component ChevronIcon: Item {
-        id: chevronGraphic
-        property color tint: window.muted
-        implicitWidth: 16
-        implicitHeight: 16
-        Shape {
-            anchors.fill: parent
-            ShapePath {
-                strokeColor: chevronGraphic.tint
-                strokeWidth: 1.8
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                fillColor: "transparent"
-                startX: 3; startY: 6
-                PathLine { x: 8; y: 11 }
-                PathLine { x: 13; y: 6 }
-            }
-        }
-    }
-
-    component FolderIcon: Item {
-        id: folderGraphic
-        property color tint: window.secondary
-        implicitWidth: 20
-        implicitHeight: 20
-        Shape {
-            width: 20; height: 20
-            anchors.centerIn: parent
-            ShapePath {
-                strokeColor: folderGraphic.tint
-                strokeWidth: 1.7
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                fillColor: "transparent"
-                startX: 2; startY: 5
-                PathLine { x: 8; y: 5 }
-                PathLine { x: 10; y: 7 }
-                PathLine { x: 18; y: 7 }
-                PathLine { x: 18; y: 17 }
-                PathLine { x: 2; y: 17 }
-                PathLine { x: 2; y: 5 }
-            }
-        }
-    }
-
     component StyledCombo: ComboBox {
         id: combo
         implicitHeight: 44
@@ -415,7 +366,8 @@ ApplicationWindow {
             x: combo.width - width
             width: 44
             height: combo.height
-            ChevronIcon {
+            UiIcon {
+                name: "chevron-down"
                 anchors.centerIn: parent
                 tint: combo.enabled ? (combo.hovered || combo.activeFocus ? window.secondary : window.muted) : window.disabledInk
                 rotation: combo.popup.visible ? 180 : 0
@@ -550,7 +502,11 @@ ApplicationWindow {
             }
             Button {
                 id: settingsButton
-                text: "⚙"; font.pixelSize: 18
+                Accessible.name: qsTranslate("UI","Настройки")
+                contentItem: UiIcon {
+                    name: "settings"
+                    size: 20; tint: settingsButton.hovered ? window.accent : window.secondary
+                }
                 Layout.preferredWidth: 36; Layout.preferredHeight: 34
                 background: Rectangle { color: settingsButton.hovered ? window.hover : "transparent"; radius: 9 }
                 onClicked: settingsPopup.open()
@@ -563,21 +519,33 @@ ApplicationWindow {
             }
             Button {
                 id: minimizeButton
-                text: "−"; font.pixelSize: 20
+                Accessible.name: qsTranslate("UI","Свернуть")
+                contentItem: UiIcon {
+                    name: "minus"
+                    size: 18; tint: minimizeButton.hovered ? window.ink : window.secondary
+                }
                 Layout.preferredWidth: 36; Layout.preferredHeight: 34
                 background: Rectangle { color: minimizeButton.hovered ? window.hover : "transparent"; radius: 9 }
                 onClicked: window.showMinimized()
             }
             Button {
                 id: maximizeButton
-                text: window.visibility === Window.Maximized ? "❐" : "□"; font.pixelSize: 19
+                Accessible.name: window.visibility === Window.Maximized ? qsTranslate("UI","Восстановить") : qsTranslate("UI","Развернуть")
+                contentItem: UiIcon {
+                    name: window.visibility === Window.Maximized ? "copy" : "square"
+                    size: 15; tint: maximizeButton.hovered ? window.ink : window.secondary
+                }
                 Layout.preferredWidth: 36; Layout.preferredHeight: 34
                 background: Rectangle { color: maximizeButton.hovered ? window.hover : "transparent"; radius: 9 }
                 onClicked: window.toggleMaximized()
             }
             Button {
                 id: closeButton
-                text: "×"; font.pixelSize: 22
+                Accessible.name: qsTranslate("UI","Закрыть")
+                contentItem: UiIcon {
+                    name: "x"
+                    size: 19; tint: closeButton.hovered ? window.dangerInk : window.secondary
+                }
                 Layout.preferredWidth: 36; Layout.preferredHeight: 34
                 background: Rectangle { color: closeButton.hovered ? window.dangerSoft : "transparent"; radius: 9 }
                 onClicked: window.close()
@@ -621,6 +589,16 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 UiIcon { name: "link"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                 Label { text: qsTranslate("UI","Ссылка"); color: window.muted; font.pixelSize: 15; Layout.fillWidth: true }
+                StyledCheckBox {
+                    id: audioOnlyToggle
+                    text: qsTranslate("UI","Только аудио")
+                    font.pixelSize: 14
+                    Layout.rightMargin: 12
+                    property bool requested: false
+                    checked: window.audioSourceOnly || requested
+                    enabled: !window.audioSourceOnly
+                    onToggled: { requested=checked; Qt.callLater(window.pickRussian) }
+                }
                 Button {
                     id: channelButton
                     text: qsTranslate("UI","Выкачать канал")
@@ -683,9 +661,10 @@ ApplicationWindow {
                 }
                 Button {
                     id: pasteButton
+                    Accessible.name: qsTranslate("UI","Вставить из буфера")
                     anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
                     width: 38; height: 34
-                    contentItem: UiIcon { name: "copy"; tint: pasteButton.hovered ? window.accent : window.secondary }
+                    contentItem: UiIcon { name: "clipboard-paste"; tint: pasteButton.hovered ? window.accent : window.secondary }
                     background: Rectangle { color: pasteButton.hovered ? window.hover : window.inset; radius: 9 }
                     onClicked: { urlInput.text=backend.pasteUrl(); if (urlInput.text.length) backend.analyze(urlInput.text) }
                     ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Вставить из буфера")
@@ -728,7 +707,7 @@ ApplicationWindow {
                             asynchronous: true
                             sourceSize.width: 320; sourceSize.height: 180
                         }
-                        Label { anchors.centerIn: parent; visible: analyzedThumbnail.status !== Image.Ready; text: "▷"; color: window.muted; font.pixelSize: 26 }
+                        UiIcon { anchors.centerIn: parent; visible: analyzedThumbnail.status !== Image.Ready; name: "circle-play"; tint: window.muted; size: 26; width: size; height: size }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 4
@@ -740,6 +719,8 @@ ApplicationWindow {
             Item { Layout.preferredHeight: 2 }
 
             RowLayout {
+                id: videoControls
+                visible: !window.audioOnly
                 Layout.fillWidth: true; spacing: 18
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 178; spacing: 6
@@ -763,14 +744,18 @@ ApplicationWindow {
                     Layout.fillWidth: true; Layout.preferredWidth: 300; spacing: 6
                     RowLayout {
                         spacing: 8
-                        UiIcon { name: "videoFile"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                        UiIcon { name: "file-play"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                         Label { text: qsTranslate("UI","Формат"); color: window.muted; font.pixelSize: 15 }
                     }
                     StyledCombo { id: formatChoice; Layout.fillWidth: true; model: window.streamGroups(backend.videoFormats,true); onModelChanged: currentIndex=0; enabled: backend.videoFormats.length > 0 }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 245; spacing: 6
-                    Label { text: qsTranslate("UI","Битрейт видео"); color: window.muted; font.pixelSize: 15 }
+                    RowLayout {
+                        spacing: 8
+                        UiIcon { name: "gauge"; tint: window.muted }
+                        Label { text: qsTranslate("UI","Битрейт видео"); color: window.muted; font.pixelSize: 15 }
+                    }
                     StyledCombo {
                         id: videoRate
                         Layout.fillWidth: true
@@ -803,14 +788,19 @@ ApplicationWindow {
                         id: audioChoice
                         Layout.fillWidth: true
                         model: window.audioOptions()
-                        enabled: !!window.currentVideo() && !window.integratedAudio && backend.audioFormats.length > 0
+                        enabled: window.audioOnly ? backend.audioSources.length > 0 : !!window.currentVideo() && !window.integratedAudio && backend.audioFormats.length > 0
                         onModelChanged: { currentIndex=0; if (!window.switchingLanguage) Qt.callLater(window.pickRussian) }
                     }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.preferredWidth: 285; spacing: 6
                     Layout.alignment: Qt.AlignBottom
-                    Label { text: qsTranslate("UI","Битрейт аудио"); color: window.muted; font.pixelSize: 15 }
+                    RowLayout {
+                        Layout.preferredHeight: preferRussian.implicitHeight
+                        spacing: 8
+                        UiIcon { name: "audio-lines"; tint: window.muted }
+                        Label { text: qsTranslate("UI","Битрейт аудио"); color: window.muted; font.pixelSize: 15 }
+                    }
                     StyledCombo {
                         id: audioRate
                         Layout.fillWidth: true
@@ -831,12 +821,12 @@ ApplicationWindow {
 
             RowLayout {
                 spacing: 8
-                FolderIcon { Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
+                UiIcon { name: "folder"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                 Label { text: qsTranslate("UI","Папка сохранения"); color: window.muted; font.pixelSize: 15 }
                 Item { Layout.fillWidth: true }
                 Label {
                     id: estimatedSizeLabel
-                    visible: !!window.currentVideo()
+                    visible: window.audioOnly ? !!window.currentAudio() && !window.extractAudio : !!window.currentVideo()
                     text: window.estimatedSize()
                     color: window.accentInk; font.pixelSize: 14; font.weight: Font.DemiBold
                 }
@@ -853,9 +843,11 @@ ApplicationWindow {
                     }
                     Button {
                         id: folderButton
+                    Accessible.name: qsTranslate("UI","Выбрать папку")
                         anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
                         width: 40; height: 34
-                        contentItem: FolderIcon {
+                        contentItem: UiIcon {
+                            name: "folder-open"
                             tint: folderButton.hovered ? window.accent : window.secondary
                         }
                         background: Rectangle { radius: 9; color: folderButton.hovered ? window.hover : window.inset }
@@ -866,9 +858,11 @@ ApplicationWindow {
                 Button {
                     id: downloadButton
                     Layout.preferredWidth: 190; Layout.preferredHeight: 48
-                    text: qsTranslate("UI","Скачать"); font.pixelSize: 16; font.bold: true
-                    enabled: urlInput.text.trim() === backend.video.sourceUrl && !!window.currentVideo() && (!window.russianMissing || window.currentVideo().hasAudio) &&
-                             (window.currentVideo().hasAudio || !!window.currentAudio())
+                    text: window.audioOnly ? qsTranslate("UI","Скачать аудио") : qsTranslate("UI","Скачать")
+                    font.pixelSize: 16; font.bold: true
+                    enabled: urlInput.text.trim() === backend.video.sourceUrl && (window.audioOnly
+                             ? !!window.currentAudio() && !window.russianMissing && (!window.extractAudio || !!backend.resolvedFFmpegPath)
+                             : !!window.currentVideo() && (window.integratedAudio || (!window.russianMissing && !!window.currentAudio())))
                     palette.buttonText: "white"
                     contentItem: Item {
                         opacity: downloadButton.enabled ? 1 : 0.9
@@ -887,12 +881,21 @@ ApplicationWindow {
                             GradientStop { position: 1; color: downloadButton.hovered ? window.primaryHover : window.primary }
                         }
                     }
-                    onClicked: backend.enqueue(window.currentVideo().id, window.currentVideo().hasAudio ? "" : window.currentAudio().id)
+                    onClicked: backend.enqueue(window.audioOnly ? "" : window.currentVideo().id,
+                                               window.integratedAudio ? "" : window.currentAudio().id)
                 }
             }
             Label {
-                visible: !!window.currentVideo()
-                text: qsTranslate("UI","Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.")
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: window.audioOnly ? !!backend.video.sourceUrl : !!window.currentVideo()
+                text: window.audioOnly
+                      ? !window.currentAudio() ? qsTranslate("UI","Дорожки не найдены")
+                      : window.extractAudio ? (backend.resolvedFFmpegPath
+                          ? qsTranslate("UI","Звук встроен в видео. Kadruno загрузит видео, извлечёт звук через FFmpeg и удалит временный файл.")
+                          : qsTranslate("UI","Для извлечения звука установите FFmpeg и ffprobe в настройках."))
+                      : [window.containerName(window.currentAudio().container || ""),qsTranslate("UI","Только звук без перекодирования.")].filter(Boolean).join("  ·  ")
+                      : qsTranslate("UI","Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.")
                 color: window.muted; font.pixelSize: 11
             }
             Item { Layout.preferredHeight: 3 }
@@ -906,15 +909,14 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     RowLayout {
                         spacing: 9
-                        UiIcon { name: "list"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; tint: window.ink }
+                        UiIcon { name: "list-video"; Layout.preferredWidth: 20; Layout.preferredHeight: 20; tint: window.ink }
                         Label { text: qsTranslate("UI","Очередь загрузок"); color: window.ink; font.pixelSize: 19; font.bold: true }
                     }
                     Item { Layout.fillWidth: true }
-                    Button {
+                    QueueActionButton {
                         id: importButton
-                        text: qsTranslate("UI","Импорт TXT"); font.pixelSize: 12
-                        Layout.preferredHeight: 34; horizontalPadding: 14
-                        background: Rectangle { radius: 9; color: importButton.hovered ? window.hover : window.field; border.color: window.stroke }
+                        text: qsTranslate("UI","Импорт TXT")
+                        iconName: "file-input"
                         onClicked: window.importMessage=backend.importUrls()
                     }
                 }
@@ -936,7 +938,7 @@ ApplicationWindow {
                     QueueActionButton {
                         id: clearHistoryButton
                         text: qsTranslate("UI","Удалить историю")
-                        iconName: "trash"
+                        iconName: "trash-2"
                         danger: true
                         enabled: clearHistoryPopup.history > 0 || clearHistoryPopup.paused > 0
                         onClicked: clearHistoryPopup.open()
@@ -984,7 +986,7 @@ ApplicationWindow {
                                         asynchronous: true
                                         sourceSize.width: 320; sourceSize.height: 180
                                     }
-                                    Label { anchors.centerIn: parent; visible: queueThumbnail.status !== Image.Ready; text: "▷"; color: window.muted; font.pixelSize: 24 }
+                                    UiIcon { anchors.centerIn: parent; visible: queueThumbnail.status !== Image.Ready; name: taskCard.modelData.task.audioOnly ? "music" : "circle-play"; tint: window.muted; size: 24; width: size; height: size }
                                     Label {
                                         visible: !!taskCard.modelData.task.duration
                                         anchors.right: parent.right; anchors.rightMargin: 5
@@ -1001,7 +1003,11 @@ ApplicationWindow {
                                         color: window.ink; font.pixelSize: 15
                                     }
                                     Label {
-                                        text: (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
+                                        text: taskCard.modelData.task.audioOnly
+                                              ? [qsTranslate("UI","Только аудио"),window.containerName(taskCard.modelData.task.ext || ""),
+                                                 taskCard.modelData.task.audioRate ? window.rateLabel(taskCard.modelData.task.audioRate) : "",
+                                                 window.stateLabel(taskCard.modelData.task.state)].filter(Boolean).join("   ·   ")
+                                              : (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
                                               (taskCard.modelData.task.fps ? "   ·   " + qsTranslate("UI","%1 кадров/с").arg(taskCard.modelData.task.fps) : "") +
                                               "   ·   " + window.stateLabel(taskCard.modelData.task.state)
                                         color: window.muted; font.pixelSize: 12
@@ -1117,7 +1123,7 @@ ApplicationWindow {
             text: qsTranslate("UI","Удалить")
             contentItem: RowLayout {
                 spacing: 10
-                UiIcon { name: "trash"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.dangerInk }
+                UiIcon { name: "trash-2"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.dangerInk }
                 Label { text: taskDeleteAction.text; color: window.dangerInk; font.pixelSize: 13 }
                 Item { Layout.fillWidth: true }
             }
@@ -1341,7 +1347,11 @@ ApplicationWindow {
             contentItem: Column {
                 leftPadding: 12; topPadding: 8; spacing: 5
                 Label { text: window.showAppUpdate ? qsTranslate("UI","Обновление Kadruno ") + installer.appRelease : qsTranslate("UI","Доступно обновление"); color: window.ink; font.pixelSize: 15; font.bold: true }
-                Label { text: window.showAppUpdate ? qsTranslate("UI","Открыть выпуск на GitHub →") : window.updateNames + qsTranslate("UI","  ·  Открыть настройки →"); color: window.accentInk; font.pixelSize: 13 }
+                RowLayout {
+                    spacing: 5
+                    Label { text: window.showAppUpdate ? qsTranslate("UI","Открыть выпуск на GitHub") : window.updateNames + qsTranslate("UI","  ·  Открыть настройки"); color: window.accentInk; font.pixelSize: 13 }
+                    UiIcon { name: window.showAppUpdate ? "external-link" : "arrow-right"; tint: window.accentInk; size: 14 }
+                }
             }
             onClicked: {
                 if (window.showAppUpdate) window.openAppRelease()
@@ -1351,7 +1361,7 @@ ApplicationWindow {
         ToolButton {
             id: dismissUpdateButton
             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5
-            text: "×"; font.pixelSize: 19; palette.buttonText: window.accentInk
+            contentItem: UiIcon { name: "x"; size: 16; tint: window.accentInk }
             Accessible.name: qsTranslate("UI","Скрыть уведомление")
             onClicked: {
                 if (window.showAppUpdate) window.dismissedApp=installer.appRelease
@@ -1494,7 +1504,11 @@ ApplicationWindow {
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 200
-                    Label { text: qsTranslate("UI","Язык интерфейса"); color: window.ink }
+                    RowLayout {
+                        spacing: 6
+                        UiIcon { name: "languages"; size: 16; tint: window.secondary }
+                        Label { text: qsTranslate("UI","Язык интерфейса"); color: window.ink }
+                    }
                     StyledCombo {
                         id: languageChoice
                         Layout.fillWidth: true
@@ -1510,7 +1524,11 @@ ApplicationWindow {
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 200
-                    Label { text: qsTranslate("UI","Браузер"); color: window.ink }
+                    RowLayout {
+                        spacing: 6
+                        UiIcon { name: "globe"; size: 16; tint: window.secondary }
+                        Label { text: qsTranslate("UI","Браузер"); color: window.ink }
+                    }
                     StyledCombo {
                         id: browserChoice
                         Layout.fillWidth: true
@@ -1561,7 +1579,12 @@ ApplicationWindow {
                 DialogButton {
                     id: appReleaseButton
                     visible: window.appAvailable
-                    text: installer.appRelease + qsTranslate("UI"," на GitHub ↗")
+                    text: installer.appRelease + qsTranslate("UI"," на GitHub")
+                    contentItem: RowLayout {
+                        spacing: 6
+                        Label { text: appReleaseButton.text; font: appReleaseButton.font; color: window.secondary }
+                        UiIcon { name: "external-link"; size: 15; tint: window.secondary }
+                    }
                     onClicked: window.openAppRelease()
                 }
             }
@@ -1603,7 +1626,7 @@ ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.text: Accessible.name
                     contentItem: Item {
-                        FolderIcon { anchors.centerIn: parent; tint: window.secondary }
+                        UiIcon { name: "folder-open"; anchors.centerIn: parent; tint: window.secondary }
                     }
                     onClicked: backend.chooseYtDlp()
                 }
@@ -1679,7 +1702,14 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 DialogButton {
+                    id: checkUpdatesButton
                     text: qsTranslate("UI","Проверить обновления")
+                    contentItem: RowLayout {
+                        spacing: 7
+                        opacity: checkUpdatesButton.enabled ? 1 : 0.6
+                        UiIcon { name: "refresh-cw"; size: 16; tint: window.secondary }
+                        Label { text: checkUpdatesButton.text; font: checkUpdatesButton.font; color: window.secondary }
+                    }
                     enabled: !installer.busy && installer.appState !== "checking" && installer.ytState !== "checking" && installer.ffState !== "checking"
                     onClicked: installer.checkUpdates()
                 }

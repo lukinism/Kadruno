@@ -61,7 +61,12 @@ private:
     static QString ytAsset(const QString &path);
     void probeYtVersion();
     void check(Update &item);
-    void checkAppReleasePage();
+    QString managedHash(const Update &item) const;
+    bool compareManifest(Update &item,const QByteArray &data);
+    void checkManifest(Update &item);
+    void checkApi(Update &item);
+    void checkReleasePage(Update &item);
+    void compareExternal(Update &item,const QString &version);
     void compareAppTag(const QString &tag);
     void publish(Update &item,const QString &state);
     void compareRelease(Update &item,const QByteArray &json);

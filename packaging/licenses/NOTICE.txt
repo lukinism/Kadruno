@@ -23,3 +23,6 @@ https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT
 yt-dlp and FFmpeg are downloaded separately at the user's request.
 https://github.com/yt-dlp/yt-dlp
 https://ffmpeg.org/legal.html
+
+Interface icons adapted from Lucide (lucide-static 1.91.0).
+https://lucide.dev/icons/  See Lucide.txt for the Lucide and Feather licenses.

@@ -24,6 +24,7 @@ class MediaBackend final : public QObject {
     Q_PROPERTY(QVariantMap video READ video NOTIFY videoChanged)
     Q_PROPERTY(QVariantList videoFormats READ videoFormats NOTIFY videoChanged)
     Q_PROPERTY(QVariantList audioFormats READ audioFormats NOTIFY videoChanged)
+    Q_PROPERTY(QVariantList audioSources READ audioSources NOTIFY videoChanged)
     Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
     Q_PROPERTY(bool queuePaused READ queuePaused NOTIFY queuePausedChanged)
     Q_PROPERTY(QString downloadFolder READ downloadFolder WRITE setDownloadFolder NOTIFY settingsChanged)
@@ -45,6 +46,7 @@ public:
     QString error() const { return m_error; }
     QVariantMap video() const { return m_video; }
     QVariantList videoFormats() const { return m_videos; }
+    QVariantList audioSources() const;
     QVariantList audioFormats() const { return m_audios; }
     QVariantList tasks() const { return m_tasks; }
     bool queuePaused() const { return m_queuePaused; }

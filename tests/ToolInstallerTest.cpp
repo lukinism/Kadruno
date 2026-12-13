@@ -38,6 +38,21 @@ private slots:
     void x86Release();
     void updateStates();
     void networkUpdates();
+    void managedChecksums() {
+        ToolInstaller i;
+        const QByteArray hash(64,'a');
+        i.m_yt.path=i.toolRoot()+"/yt-dlp-aaaaaaaaaaaaaaaa/yt-dlp_x86.exe";
+        QVERIFY(!i.compareManifest(i.m_yt,hash+"  yt-dlp.exe"));
+        QVERIFY(i.compareManifest(i.m_yt,hash+"  yt-dlp_x86.exe"));
+        QCOMPARE(i.ytState(),QString("current"));
+        QCOMPARE(i.ytRelease(),QString("sha256:")+hash);
+        i.m_ff.path=i.toolRoot()+"/ffmpeg-bbbbbbbbbbbbbbbb/bin/ffmpeg.exe";
+        QVERIFY(!i.compareManifest(i.m_ff,"invalid"));
+        QVERIFY(i.compareManifest(i.m_ff,hash+"  ffmpeg-master-latest-win64-lgpl-shared.zip"));
+        QCOMPARE(i.ffState(),QString("update"));
+        i.m_ff.path="C:/Tools/ffmpeg.exe";
+        QVERIFY(!i.compareManifest(i.m_ff,hash));
+    }
     void parsesYtChecksum();
     void parsesFfmpegChecksum();
     void parsesTarOutput();
@@ -90,6 +105,7 @@ void ToolInstallerTest::networkUpdates() {
         i.setToolPaths(settings.value("ytDlpPath").toString(),settings.value("ffmpegPath").toString());
     } else i.setToolPaths(path+"/yt-dlp.exe",path+"/ffmpeg.exe");
     QTRY_VERIFY_WITH_TIMEOUT(i.ytState()!="checking" && i.ffState()!="checking",45000);
+    QTRY_VERIFY_WITH_TIMEOUT(!i.m_ytProbing,20000);
     qInfo()<<i.ytState()<<i.ffState();
     QVERIFY(i.ytState()=="update" || i.ytState()=="current");
     QVERIFY(i.ffState()=="update" || i.ffState()=="current");

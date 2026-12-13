@@ -14,7 +14,8 @@ class FormatSelector {
 public:
     static QString systemLanguage();
     static QVariantList videos(const QJsonObject &info);
-    static QVariantList audios(const QJsonObject &info, const QString &preferred=systemLanguage());
+    static QVariantList audios(const QJsonObject &info, const QString &preferred=systemLanguage(),
+                               bool embedded=false);
     static Selection select(const QJsonObject &info, const QString &videoId,
                             const QString &audioId);
     static QString describeDuration(int seconds);

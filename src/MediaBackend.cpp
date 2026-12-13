@@ -138,7 +138,7 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
             {"extractor",m_info.value("extractor_key").toString()},
             {"thumbnail",ThumbnailSelector::best(m_info)},
             {"url",m_info.value("webpage_url").toString().isEmpty()?m_analysis.arguments().last():m_info.value("webpage_url").toString()}};
-        if (m_videos.isEmpty()) setError(QCoreApplication::translate("UI","Доступных видеоформатов не найдено."));
+        if (m_videos.isEmpty() && m_audios.isEmpty()) setError(QCoreApplication::translate("UI","Доступных видеоформатов не найдено."));
         emit videoChanged();
     });
     connect(&m_analysis,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
@@ -595,8 +595,27 @@ QVariantMap MediaBackend::urlTask(const QString &url) const {
         {"progress",0.0},{"speed",QString()},{"eta",QString()},{"error",QString()}};
     return t;
 }
+QVariantList MediaBackend::audioSources() const {
+    // Muxed formats are only candidates for extraction, never for a video+audio merge.
+    return m_audios.isEmpty() ? FormatSelector::audios(m_info,FormatSelector::systemLanguage(),true) : m_audios;
+}
+
 void MediaBackend::enqueue(const QString &videoId,const QString &audioId) {
-    const Selection selection=FormatSelector::select(m_info,videoId,audioId);
+    const bool audioOnly=videoId.isEmpty() && !audioId.isEmpty();
+    const bool extract=audioOnly && m_audios.isEmpty();
+    Selection selection;
+    QVariantMap track;
+    if (audioOnly) {
+        for (const auto &source:audioSources()) {
+            if (source.toMap().value("id").toString()==audioId) {track=source.toMap();break;}
+        }
+        if (track.isEmpty()) {
+            setError(QCoreApplication::translate("UI","Выбранная аудиодорожка недоступна. Загрузка остановлена без замены дорожки."));
+            return;
+        }
+        selection.audioId=audioId;
+        selection.estimatedBytes=track.value("bytes").toLongLong();
+    } else selection=FormatSelector::select(m_info,videoId,audioId);
     if (!selection.error.isEmpty()) {setError(selection.error);return;}
     if (!validUrl(m_video.value("url").toString())) {setError(QCoreApplication::translate("UI","Не удалось определить адрес видео."));return;}
     if (!QFileInfo(m_folder).isWritable()) {setError(QCoreApplication::translate("UI","Папка недоступна для записи."));return;}
@@ -610,7 +629,12 @@ void MediaBackend::enqueue(const QString &videoId,const QString &audioId) {
         {"videoId",selection.videoId},{"audioId",selection.audioId},
         {"state",QStringLiteral("В очереди")},{"progress",0.0},
         {"speed",QString()},{"eta",QString()},{"error",QString()}};
-    for (const auto &format:m_videos) {
+    if (audioOnly) {
+        t.insert("audioOnly",true);
+        t.insert("extractAudio",extract);
+        t.insert("audioRate",track.value("bitrate"));
+        t.insert("ext",extract ? track.value("codec") : track.value("container"));
+    } else for (const auto &format:m_videos) {
         const auto f=format.toMap();
         if (f.value("id").toString()==selection.videoId) {
             if (f.value("height").toInt()>0) t.insert("quality",QString::number(f.value("height").toInt())+"p");
@@ -695,12 +719,26 @@ void MediaBackend::startNext() {
             updateTask(i,{{"state","Ошибка"},{"error",QCoreApplication::translate("UI","Папка недоступна для записи: ")+folder}});
             continue;
         }
+        const bool audioOnly=t.value("audioOnly").toBool();
+        const QString output=audioOnly ? "%(title).170B [%(id)s] [audio-%(format_id)s].%(ext)s"
+            : t.contains("targetHeight") ? "%(title).120B [%(id)s].%(ext)s" : "%(title).200B [%(id)s].%(ext)s";
         QStringList args={"--newline","--progress","--no-playlist","--continue","--no-overwrites",
             "--print","after_move:KD_FILE:%(filepath)j",
             "--progress-template","download:KD_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.tmpfilename)j|%(progress.filename)j",
-            "--paths",folder,"--output",t.contains("targetHeight")?"%(title).120B [%(id)s].%(ext)s":"%(title).200B [%(id)s].%(ext)s"};
+            "--paths",folder,"--output",output};
         const QString v=t.value("videoId").toString(),a=t.value("audioId").toString();
-        if (!v.isEmpty()) {
+        if (audioOnly) {
+            const bool extract=t.value("extractAudio").toBool();
+            const QString ffmpeg=resolvedFFmpegPath();
+            if (extract && ffmpeg.isEmpty()) {
+                updateTask(i,{{"state","Ошибка"},{"error",QCoreApplication::translate("UI","Для извлечения звука установите FFmpeg и ffprobe в настройках.")}});
+                continue;
+            }
+            // Never fall back to video if the selected stream disappears.
+            args << "--ignore-config" << "--format" << (extract ? a : a+"[vcodec=none]");
+            if (extract) args << "--extract-audio" << "--audio-format" << "best";
+            if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
+        } else if (!v.isEmpty()) {
             args << "--format" << (a.isEmpty()?v:v+"+"+a);
             if (!a.isEmpty()) {
                 const QString ffmpeg=executable(m_ffmpeg,"ffmpeg.exe");

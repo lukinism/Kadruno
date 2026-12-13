@@ -125,16 +125,16 @@ QVariantList FormatSelector::videos(const QJsonObject &info) {
     return result;
 }
 
-QVariantList FormatSelector::audios(const QJsonObject &info,const QString &preferred) {
+QVariantList FormatSelector::audios(const QJsonObject &info,const QString &preferred,bool embedded) {
     QVariantList result;
     const double duration=info.value("duration").toDouble();
     for (const auto &entry: info.value("formats").toArray()) {
         const auto f=entry.toObject();
-        if (!hasAudio(f) || hasVideo(f) || value(f,"format_id").isEmpty()) continue;
+        if (!hasAudio(f) || hasVideo(f)!=embedded || value(f,"format_id").isEmpty()) continue;
         const qint64 bytes=estimatedBytes(f,duration);
         auto stream=trackInfo(f,languageOf(preferred));
         stream.insert(QVariantMap{{"id",value(f,"format_id")},{"bitrate",streamRate(f,false)},
-            {"channels",f.value("audio_channels").toInt()},{"codec",codecName(value(f,"acodec"))},{"bytes",bytes}});
+            {"container",value(f,"ext")},{"channels",f.value("audio_channels").toInt()},{"codec",codecName(value(f,"acodec"))},{"bytes",bytes}});
         result.append(stream);
     }
     std::stable_sort(result.begin(),result.end(),[](const QVariant &a,const QVariant &b){

@@ -30,7 +30,7 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
-        QCoreApplication::setApplicationVersion("0.3.0");
+        QCoreApplication::setApplicationVersion("0.4.0");
         QSettings settings;
         settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
@@ -61,6 +61,7 @@ private slots:
             }
             backend.setLanguage(first ? "ru" : "en");
             backend.setDarkTheme(first);
+            if (!previews.isEmpty()) backend.m_folder="D:/Downloads";
             ToolInstaller installer;
             QQmlApplicationEngine engine;
             engine.rootContext()->setContextProperty("backend",&backend);
@@ -95,7 +96,7 @@ private slots:
             QTRY_VERIFY(!notes->property("visible").toBool());
             if (!first) {
                 QVERIFY(popup->property("visible").toBool());
-                QCoreApplication::setApplicationVersion("0.3.1");
+                QCoreApplication::setApplicationVersion("0.4.1");
                 QVERIFY(backend.changelogPending());
             }
         }
@@ -710,6 +711,105 @@ private slots:
         QCOMPARE(audioRate->property("currentIndex").toInt(),0);
         QVERIFY(size->property("text").toString().contains("64,9"));
     }
+    void audioOnlySelection() {
+        {
+            MediaBackend backend;
+            ToolInstaller installer;
+            QQmlApplicationEngine engine;
+            engine.rootContext()->setContextProperty("backend",&backend);
+            engine.rootContext()->setContextProperty("installer",&installer);
+            engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+            QVERIFY(!engine.rootObjects().isEmpty());
+            auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+            auto ctx=qmlContext(win);
+            auto toggle=ctx->objectForName("audioOnlyToggle");
+            auto controls=ctx->objectForName("videoControls");
+            auto rate=ctx->objectForName("audioRate");
+            auto button=ctx->objectForName("downloadButton");
+            auto size=ctx->objectForName("estimatedSizeLabel");
+            QVERIFY(toggle && controls && rate && button && size);
+            const QString url="https://example.org/a";
+            ctx->objectForName("urlInput")->setProperty("text",url);
+            backend.analyze(url);
+            QTRY_VERIFY(!backend.analyzing());
+            QVERIFY(controls->property("visible").toBool());
+            rate->setProperty("currentIndex",2);
+            QVERIFY(QMetaObject::invokeMethod(toggle,"click"));
+            QTRY_VERIFY(!controls->property("visible").toBool());
+            QCOMPARE(rate->property("count").toInt(),3);
+            QCOMPARE(rate->property("currentIndex").toInt(),2);
+            QTRY_VERIFY(size->property("text").toString().contains("1,6"));
+            QVERIFY(button->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+            QCOMPARE(backend.tasks().size(),1);
+            const auto task=backend.tasks().first().toMap();
+            QVERIFY(task.value("audioOnly").toBool());
+            QVERIFY(!task.value("extractAudio").toBool());
+            QCOMPARE(task.value("audioId").toString(),QString("aLow"));
+            QCOMPARE(task.value("ext").toString(),QString("m4a"));
+            QVERIFY(task.value("videoId").toString().isEmpty());
+            const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+            if (!previews.isEmpty()) {
+                backend.m_folder="D:/Downloads";
+                emit backend.settingsChanged();
+                backend.setDarkTheme(true);
+                auto sample=task;
+                sample["title"]=QStringLiteral("Звуки Камчатки — Тихий океан");
+                backend.m_tasks.last()=sample;
+                emit backend.tasksChanged();
+                QTest::qWait(250);
+                QVERIFY(win->grabWindow().save(previews+"/audio.png"));
+                connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
+                backend.setLanguage("en");
+                sample["title"]="Sounds of Kamchatka — Pacific Ocean";
+                backend.m_tasks.last()=sample;
+                emit backend.tasksChanged();
+                rate->setProperty("currentIndex",2);
+                QTest::qWait(250);
+                QVERIFY(win->grabWindow().save(previews+"/audio-en.png"));
+                backend.setLanguage("ru");
+            }
+            QVERIFY(QMetaObject::invokeMethod(toggle,"click"));
+            QVERIFY(controls->property("visible").toBool());
+            backend.enqueue("","vHigh");
+            QCOMPARE(backend.tasks().size(),1);
+            backend.analyze("https://example.org/audio");
+            QTRY_VERIFY(!backend.analyzing());
+            QVERIFY(backend.error().isEmpty());
+            QVERIFY(toggle->property("checked").toBool());
+            QVERIFY(!controls->property("visible").toBool());
+            ctx->objectForName("urlInput")->setProperty("text","https://example.org/audio");
+            QTRY_VERIFY(button->property("enabled").toBool());
+        }
+        MediaBackend reopened;
+        reopened.resumeAll();
+        QTRY_COMPARE(reopened.m_download.state(),QProcess::Running);
+        const auto args=reopened.m_download.arguments();
+        QCOMPARE(args.value(args.indexOf("--format")+1),QString("aLow[vcodec=none]"));
+        QVERIFY(!args.contains("--extract-audio"));
+        QVERIFY(args.contains("--ignore-config"));
+    }
+    void embeddedAudioOnly() {
+        MediaBackend backend;
+        backend.analyze("https://example.org/a");
+        QTRY_VERIFY(!backend.analyzing());
+        backend.m_audios.clear();
+        const auto sources=backend.audioSources();
+        QCOMPARE(sources.size(),1);
+        const auto id=sources.first().toMap().value("id").toString();
+        QCOMPARE(id,QString("two"));
+        backend.enqueue("",id);
+        QVERIFY(backend.tasks().first().toMap().value("extractAudio").toBool());
+        QFile ff(temp.filePath("ffmpeg.exe")),probe(temp.filePath("ffprobe.exe"));
+        QVERIFY(ff.open(QIODevice::WriteOnly) && probe.open(QIODevice::WriteOnly));
+        backend.setFfmpegPath(ff.fileName());
+        backend.resumeAll();
+        QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
+        const auto args=backend.m_download.arguments();
+        QCOMPARE(args.value(args.indexOf("--format")+1),id);
+        QVERIFY(args.contains("--extract-audio"));
+        QVERIFY(args.contains("--ffmpeg-location"));
+    }
     void shutdownDuringChannelDownload() {
         {
             MediaBackend backend;
@@ -749,12 +849,16 @@ int main(int argc,char **argv) {
         fputs("ERROR: Sign in to confirm your age",stderr);
         return 1;
     }
+    if (app.arguments().contains("--dump-single-json") && app.arguments().last()=="https://example.org/audio") {
+        puts(R"({"formats":[{"format_id":"a","ext":"m4a","vcodec":"none","acodec":"aac","abr":128}]})");
+        return 0;
+    }
     if (app.arguments().contains("--dump-single-json")) {
         puts(R"({"duration":100,"formats":[
             {"format_id":"vLow","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":2000},
             {"format_id":"vHigh","height":720,"fps":30,"ext":"mp4","vcodec":"avc1","acodec":"none","vbr":5000},
-            {"format_id":"aLow","vcodec":"none","acodec":"aac","abr":128,"language":"ru","format_note":"low, original"},
-            {"format_id":"aHigh","vcodec":"none","acodec":"opus","abr":192,"language":"ru","format_note":"medium, original"},
+            {"format_id":"aLow","ext":"m4a","vcodec":"none","acodec":"aac","abr":128,"language":"ru","format_note":"low, original"},
+            {"format_id":"aHigh","ext":"webm","vcodec":"none","acodec":"opus","abr":192,"language":"ru","format_note":"medium, original"},
             {"format_id":"two","height":720,"fps":30,"ext":"mp4","vcodec":"av01","acodec":"aac"}
         ]})");
         return 0;

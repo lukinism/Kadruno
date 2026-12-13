@@ -6,11 +6,11 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.3.0/Kadruno-0.3.0-win-x64.zip">⬇ Download for Windows x64 · v0.3.0</a></strong><br>
-  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.3.0">Release notes</a> · <a href="LICENSE">MIT</a>
+  <strong><a href="https://github.com/lukinism/Kadruno/releases/download/v0.4.0/Kadruno-0.4.0-win-x64.zip">⬇ Download for Windows x64 · v0.4.0</a></strong><br>
+  Windows 10 / 11 · ZIP · <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.4.0">Release notes</a> · <a href="LICENSE">MIT</a>
 </p>
 
-**Kadruno** downloads individual videos and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the resolution, frame rate, codec, audio track and bitrate before downloading. The estimated file size changes as you adjust your selection. When video and audio come as separate streams, [FFmpeg](https://ffmpeg.org/) merges them into one file.
+**Kadruno** is a Windows app for downloading videos, individual audio tracks and entire channels with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the audio language and bitrate. For video, you can also select the resolution, frame rate and format. Kadruno estimates the file size when available.
 
 [Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [Release guide](docs/RELEASING.md)
 
@@ -21,30 +21,32 @@
 
 [Light theme](docs/screenshots/light-en.png) · [Dark theme](docs/screenshots/dark-en.png)
 
-## What’s new in 0.3.0
+## What’s new in 0.4.0
 
-If you already have 0.3.0, download the ZIP again. The version number is unchanged, so the app will not show an update notification.
+- **Audio only.** Save a single track without video. Pick an available source bitrate or let Kadruno extract embedded audio with FFmpeg.
+- **Update checks.** Kadruno can check the yt-dlp and FFmpeg builds it installed against release checksums even when GitHub limits API requests.
+- **New icons.** Window controls, settings and the queue now use Lucide vector icons in both themes.
+- **Minor fixes.** Audio controls are aligned and window buttons have screen reader labels.
 
-- **What’s new.** The changelog opens once on the first launch of this build. You can reopen it offline from **Settings → What’s new**.
-- **Browser for links.** Choose an installed browser or use the system default. This setting does not sign yt-dlp into a website.
-- **Choose a yt-dlp build.** You can see the file name and version in Settings. Select `yt-dlp_x86.exe` from Downloads to use it for analysis, channels and downloads.
-- **Launch from the top level.** The refreshed ZIP places `Kadruno.exe` in the root and keeps DLLs in `bin`.
-- **English and Russian.** Choose **Settings → Interface language**. The system default selects Russian on Russian-language systems and English elsewhere. You can switch without restarting or losing your bitrate selections.
-- **Audio tracks.** When you analyze a video, tracks matching your system language appear first regardless of the interface language. You can select another track manually.
-- **Readable formats.** See labels such as 1080p · Full HD, H.264 and AAC. “Separate audio” means FFmpeg merges the selected track into the video.
-- **Resizable window.** Drag any edge or corner. Double-click the title bar to maximize or restore the window.
+[Release notes](docs/releases/v0.4.0.md) · [In-app changelog](docs/screenshots/notes-en.png)
 
 **Upgrading from earlier versions.** Close Kadruno, extract the new archive into a separate folder and run `Kadruno.exe`. Your queue and settings carry over. If you kept tools under `bin/tools`, copy that directory to the new installation or select the existing paths in settings.
 
 ## Getting started
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.3.0/Kadruno-0.3.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
+1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.4.0/Kadruno-0.4.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
 2. Open settings with ⚙. Install **yt-dlp** and **FFmpeg**, or enter the paths to existing installations. Keep `ffprobe.exe` next to `ffmpeg.exe`.
 3. Paste a URL and click **Analyze**. Select a resolution, FPS, format, audio track, bitrate and destination folder. Click **Download**.
 
-The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.3.0) include its SHA-256 checksum. This release is unsigned.
+The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.4.0) include its SHA-256 checksum. This release is unsigned.
 
-> Kadruno saves video with audio. Standalone MP3 export is currently unavailable. Only download content you have permission to save.
+## How to save audio only
+
+For a single link, enable **Audio only**, choose the track and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe. Channel downloads and TXT imports are unchanged.
+
+![Audio only with track and bitrate selection](docs/screenshots/audio-en.png)
+
+> Kadruno does not automatically convert audio to MP3. Only download content you have permission to save.
 
 ## Managing downloads
 
@@ -97,3 +99,5 @@ After installing to `dist` and before creating the ZIP and SHA-256 checksum, pub
 ## License
 
 Kadruno’s code is available under the [MIT License](LICENSE). [Qt](https://www.qt.io/licensing), [yt-dlp](https://github.com/yt-dlp/yt-dlp#license) and [FFmpeg](https://ffmpeg.org/legal.html) have their own licensing terms.
+
+Interface icons come from [Lucide](https://lucide.dev/icons/). See the [Lucide and Feather licenses](packaging/licenses/Lucide.txt).

@@ -4,6 +4,26 @@
 <context>
     <name>UI</name>
     <message>
+        <source>Только аудио</source>
+        <translation>Audio only</translation>
+    </message>
+    <message>
+        <source>Скачать аудио</source>
+        <translation>Download audio</translation>
+    </message>
+    <message>
+        <source>Только звук без перекодирования.</source>
+        <translation>Audio only, without re-encoding.</translation>
+    </message>
+    <message>
+        <source>Звук встроен в видео. Kadruno загрузит видео, извлечёт звук через FFmpeg и удалит временный файл.</source>
+        <translation>The audio is embedded. Kadruno will download the video, extract the audio with FFmpeg and remove the temporary file.</translation>
+    </message>
+    <message>
+        <source>Для извлечения звука установите FFmpeg и ffprobe в настройках.</source>
+        <translation>Install FFmpeg and ffprobe in Settings to extract audio.</translation>
+    </message>
+    <message>
         <source> и </source>
         <translation> and </translation>
     </message>
@@ -360,12 +380,12 @@
         <translation>Update available</translation>
     </message>
     <message>
-        <source>Открыть выпуск на GitHub →</source>
-        <translation>View release on GitHub →</translation>
+        <source>Открыть выпуск на GitHub</source>
+        <translation>View release on GitHub</translation>
     </message>
     <message>
-        <source>  ·  Открыть настройки →</source>
-        <translation>  ·  Open settings →</translation>
+        <source>  ·  Открыть настройки</source>
+        <translation>  ·  Open settings</translation>
     </message>
     <message>
         <source>Скрыть уведомление</source>
@@ -384,8 +404,16 @@
         <translation>Could not check version</translation>
     </message>
     <message>
-        <source> на GitHub ↗</source>
-        <translation> on GitHub ↗</translation>
+        <source>Свернуть</source>
+        <translation>Minimize</translation>
+    </message>
+    <message>
+        <source>Развернуть</source>
+        <translation>Maximize</translation>
+    </message>
+    <message>
+        <source>Восстановить</source>
+        <translation>Restore</translation>
     </message>
     <message>
         <source>yt-dlp · установлен</source>

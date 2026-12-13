@@ -335,6 +335,55 @@ void ToolInstaller::check(Update &item) {
     const bool app=&item==&m_app;
     if (!app && item.path.isEmpty()) {publish(item,{});return;}
     publish(item,"checking");
+    if (!app && !managedHash(item).isEmpty()) checkManifest(item);
+    else checkApi(item);
+}
+
+QString ToolInstaller::managedHash(const Update &item) const {
+    const bool yt=&item==&m_yt;
+    const QString prefix=toolRoot()+(yt ? "/yt-dlp-" : "/ffmpeg-");
+    const QString suffix=yt ? "/"+ytAsset(item.path) : QStringLiteral("/bin/ffmpeg.exe");
+    const QString path=QDir::fromNativeSeparators(item.path);
+    if (!path.startsWith(prefix,Qt::CaseInsensitive) || !path.endsWith(suffix,Qt::CaseInsensitive)
+            || path.size()!=prefix.size()+16+suffix.size()) return {};
+    static const QRegularExpression hex("^[a-f0-9]{16}$");
+    const auto hash=path.mid(prefix.size(),16).toLower();
+    return hex.match(hash).hasMatch() ? hash : QString();
+}
+
+// The installer already records the payload hash in the directory name.
+// Public checksum files are available even when the REST API quota is exhausted.
+void ToolInstaller::checkManifest(Update &item) {
+    const bool yt=&item==&m_yt;
+    QNetworkRequest request{QUrl(yt ? ytChecksumUrl : ffChecksumUrl)};
+    request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
+    request.setTransferTimeout(15000);
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute,false);
+    auto reply=m_network.get(request);
+    connect(reply,&QNetworkReply::readyRead,reply,[reply]{
+        if (reply->bytesAvailable()>1024*1024) reply->abort();
+    });
+    connect(reply,&QNetworkReply::finished,this,[this,&item,reply,generation=item.generation]{
+        reply->deleteLater();
+        if (item.generation!=generation) return;
+        if (reply->error()!=QNetworkReply::NoError || !trustedUrl(reply->url())
+                || reply->bytesAvailable()>1024*1024 || !compareManifest(item,reply->readAll()))
+            checkApi(item);
+    });
+}
+
+bool ToolInstaller::compareManifest(Update &item,const QByteArray &data) {
+    const auto hash=checksumFor(data,&item==&m_yt ? ytAsset(item.path).toLatin1() : QByteArray(ffArchiveName));
+    const auto local=managedHash(item);
+    if (hash.isEmpty() || local.isEmpty()) return false;
+    item.release="sha256:"+QString::fromLatin1(hash);
+    publish(item,local==QString::fromLatin1(hash.left(16)) ? "current" : "update");
+    return true;
+}
+
+void ToolInstaller::checkApi(Update &item) {
+    const int generation=item.generation;
+    const bool app=&item==&m_app;
     const bool yt=&item==&m_yt;
     const QString endpoint=app ? "https://api.github.com/repos/lukinism/Kadruno/releases/latest"
                                : yt ? "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
@@ -347,7 +396,7 @@ void ToolInstaller::check(Update &item) {
         reply->deleteLater();
         if (item.generation!=generation) return;
         if (reply->error()!=QNetworkReply::NoError) {
-            if (&item==&m_app) checkAppReleasePage();
+            if (&item==&m_app || managedHash(item).isEmpty()) checkReleasePage(item);
             else publish(item,"unknown");
             return;
         }
@@ -355,22 +404,30 @@ void ToolInstaller::check(Update &item) {
     });
 }
 
-void ToolInstaller::checkAppReleasePage() {
-    // The public API may be rate-limited on a shared connection.
-    QNetworkRequest request{QUrl("https://github.com/lukinism/Kadruno/releases/latest")};
+void ToolInstaller::checkReleasePage(Update &item) {
+    const bool ff=&item==&m_ff;
+    const QString repo=&item==&m_app ? "/lukinism/Kadruno" : "/yt-dlp/yt-dlp";
+    QNetworkRequest request{QUrl(ff ? QString::fromLatin1(ffArchiveUrl) : "https://github.com"+repo+"/releases/latest")};
     request.setRawHeader("User-Agent","Kadruno/"+QCoreApplication::applicationVersion().toLatin1());
     request.setTransferTimeout(15000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,ff ? QNetworkRequest::NoLessSafeRedirectPolicy
+                                                                   : QNetworkRequest::SameOriginRedirectPolicy);
     auto reply=m_network.head(request);
-    connect(reply,&QNetworkReply::finished,this,[this,reply]{
+    connect(reply,&QNetworkReply::finished,this,[this,&item,reply,repo,ff,generation=item.generation]{
         reply->deleteLater();
-        const QString prefix="/lukinism/Kadruno/releases/tag/";
+        if (item.generation!=generation) return;
+        const QString prefix=repo+"/releases/tag/";
         const auto path=reply->url().path();
-        if (reply->error()!=QNetworkReply::NoError || !path.startsWith(prefix,Qt::CaseInsensitive)) {
-            publish(m_app,"unknown");
+        if (reply->error()!=QNetworkReply::NoError || !trustedUrl(reply->url())
+                || (!ff && !path.startsWith(prefix,Qt::CaseInsensitive))) {
+            publish(item,"unknown");
             return;
         }
-        compareAppTag(path.mid(prefix.size()));
+        if (&item==&m_app) {compareAppTag(path.mid(prefix.size()));return;}
+        const QString version=ff ? reply->header(QNetworkRequest::LastModifiedHeader).toDateTime().toUTC().date().toString(Qt::ISODate)
+                                 : path.mid(prefix.size());
+        item.release=version;
+        compareExternal(item,version);
     });
 }
 
@@ -409,16 +466,17 @@ void ToolInstaller::compareRelease(Update &item,const QByteArray &json) {
     static const QRegularExpression sha("^sha256:[a-f0-9]{64}$");
     if (!sha.match(digest).hasMatch()) {publish(item,"unknown");return;}
     item.release=digest;
-    // Managed directories use the first 16 hex characters of the downloaded payload hash.
-    const QString prefix=toolRoot()+(yt ? "/yt-dlp-" : "/ffmpeg-");
-    const QString suffix=yt ? "/"+assetName : QStringLiteral("/bin/ffmpeg.exe");
-    const QString path=QDir::fromNativeSeparators(item.path);
-    if (path.startsWith(prefix,Qt::CaseInsensitive) && path.endsWith(suffix,Qt::CaseInsensitive)
-            && path.size()==prefix.size()+16+suffix.size()) {
-        publish(item,path.mid(prefix.size(),16)==digest.mid(7,16) ? "current" : "update");
+    const auto local=managedHash(item);
+    if (!local.isEmpty()) {
+        publish(item,local==digest.mid(7,16) ? "current" : "update");
         return;
     }
-    if (yt) {
+    compareExternal(item,version);
+}
+
+void ToolInstaller::compareExternal(Update &item,const QString &version) {
+    const QString path=QDir::fromNativeSeparators(item.path);
+    if (&item==&m_yt) {
         m_ytLatest=version;
         if (version.isEmpty() || !m_ytProbing) publish(item,compareVersion(true,m_ytVersion,version));
         return;
