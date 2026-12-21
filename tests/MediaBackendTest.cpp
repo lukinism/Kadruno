@@ -19,6 +19,13 @@ class MediaBackendTest : public QObject {
     QTemporaryDir temp;
     QString dbPath;
     QUrl openedUrl;
+    // A ListView can report a non-zero count before its popup and delegates
+    // have been laid out. Only map mouse coordinates after a rendered frame.
+    static bool waitForFrame(QQuickWindow *window) {
+        QSignalSpy rendered(window,&QQuickWindow::frameSwapped);
+        window->update();
+        return QTest::qWaitFor([&rendered] { return !rendered.isEmpty(); });
+    }
     Q_INVOKABLE void captureLink(const QUrl &url) { openedUrl=url; }
 private slots:
     void initTestCase() {
@@ -547,13 +554,10 @@ private slots:
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,pos);
             QCoreApplication::processEvents();
         };
-        QSignalSpy rendered(window,&QQuickWindow::frameSwapped);
         click(settings);
         QTRY_VERIFY(combo->isVisible());
         // Wait for the popup layout to settle before mapping the next click.
-        rendered.clear();
-        window->update();
-        QTRY_VERIFY(!rendered.isEmpty());
+        QVERIFY(waitForFrame(window));
         auto browsers=qobject_cast<QQuickItem *>(context->objectForName("browserChoice"));
         QVERIFY(browsers);
         QTRY_COMPARE(browsers->property("count").toInt(),int(backend.browsers().size()+1));
@@ -1183,18 +1187,22 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
         QTRY_VERIFY(!backend.channelScanning());
         QTRY_COMPARE(list->property("count").toInt(),3);
+        QVERIFY(waitForFrame(win));
         QVERIFY(backend.tasks().isEmpty());
         QVERIFY(QMetaObject::invokeMethod(selectAll,"clicked"));
         QVERIFY(!button->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(selectAll,"clicked"));
         QVERIFY(button->property("enabled").toBool());
         list->setProperty("currentIndex",0);
-        QTRY_VERIFY(list->property("currentItem").value<QQuickItem *>());
-        auto row=list->property("currentItem").value<QQuickItem *>();
-        QTRY_VERIFY(row->width()>200);
-        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,row->mapToScene(QPointF(175,30)).toPoint());
+        QVERIFY(waitForFrame(win));
+        auto current=[list](){return list->property("currentItem").value<QQuickItem *>();};
+        QTRY_VERIFY(current() && current()->isVisible() && current()->width()>200);
+        const auto pos=current()->mapToScene(QPointF(175,30)).toPoint();
+        QTest::mouseMove(win,pos);
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,pos);
         QTRY_COMPARE(backend.channelPreview()->selectedCount(),2);
         QCOMPARE(backend.channelPreview()->totalBytes(),5000000);
+        QVERIFY(waitForFrame(win));
         const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
         if (!previews.isEmpty()) {
             QTest::qWait(250);
@@ -1231,9 +1239,12 @@ private slots:
         QTRY_VERIFY(popup->property("opened").toBool());
         QTRY_COMPARE(list->property("count").toInt(),500);
         list->setProperty("currentIndex",0);
+        QVERIFY(waitForFrame(win));
         auto current=[list](){return list->property("currentItem").value<QQuickItem *>();};
-        QTRY_VERIFY(current() && current()->width()>200);
-        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,current()->mapToScene(QPointF(18,30)).toPoint());
+        QTRY_VERIFY(current() && current()->isVisible() && current()->width()>200);
+        const auto pos=current()->mapToScene(QPointF(18,30)).toPoint();
+        QTest::mouseMove(win,pos);
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,pos);
         QTRY_COMPARE(backend.channelPreview()->selectedCount(),499);
         list->setProperty("currentIndex",499);
         QTRY_VERIFY(current() && current()->property("index").toInt()==499 && current()->property("chosen").toBool());
