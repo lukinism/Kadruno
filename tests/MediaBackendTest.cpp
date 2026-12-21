@@ -31,7 +31,7 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
-        QCoreApplication::setApplicationVersion("0.6.0");
+        QCoreApplication::setApplicationVersion("0.7.0");
         QSettings settings;
         settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
@@ -98,7 +98,7 @@ private slots:
             QTRY_VERIFY(!notes->property("visible").toBool());
             if (!first) {
                 QVERIFY(popup->property("visible").toBool());
-                QCoreApplication::setApplicationVersion("0.6.1");
+                QCoreApplication::setApplicationVersion("0.7.1");
                 QVERIFY(backend.changelogPending());
             }
         }
@@ -457,6 +457,10 @@ private slots:
             QCOMPARE(backend.m_channel.program(),x86);
             QVERIFY(backend.m_channel.arguments().contains(runtimeArgs.last()));
             QTRY_VERIFY(!backend.channelScanning());
+            backend.scanChannel("https://example.org/channel",720,"02.03.2024");
+            QTRY_VERIFY(!backend.channelScanning());
+            QVERIFY(backend.m_channel.arguments().contains("--batch-file"));
+            QVERIFY(backend.m_channel.arguments().contains(runtimeArgs.last()));
             backend.enqueueUrl("https://example.org/test");
             backend.resumeAll();
             QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
@@ -1018,6 +1022,227 @@ private slots:
         QVERIFY(args.contains("--extract-audio"));
         QVERIFY(args.contains("--ffmpeg-location"));
     }
+    void channelFromDate() {
+        MediaBackend backend;
+        const QString url="https://example.org/channel";
+        backend.scanChannel(url,720,"01.03.2024","29.02.2024");
+        QVERIFY(!backend.channelScanning());
+        QVERIFY(backend.channelStatus().contains(QStringLiteral("Начальная дата")));
+        backend.scanChannel(url,720,{},"31.09.2024");
+        QVERIFY(!backend.channelScanning());
+        backend.scanChannel(url,720,{},{},{});
+        QVERIFY(!backend.channelScanning());
+        for (const auto &date:{QString("31.04.2024"),QString("29.02"),QDate::currentDate().addDays(1).toString("dd.MM.yyyy")}) {
+            backend.scanChannel(url,720,date);
+            QVERIFY(!backend.channelScanning());
+            QVERIFY(!backend.channelStatus().isEmpty());
+            QVERIFY(backend.m_channel.program().isEmpty());
+        }
+        backend.scanChannel(url,720,"29.02.2024");
+        QTRY_VERIFY(!backend.channelScanning());
+        QVERIFY(backend.tasks().isEmpty());
+        QCOMPARE(backend.channelPreview()->count(),2);
+        QVERIFY(backend.channelStatus().contains(QStringLiteral("Без даты 1")));
+        backend.enqueueChannel();
+        QCOMPARE(backend.tasks().size(),2);
+        const auto first=backend.tasks().first().toMap();
+        QCOMPARE(first.value("url").toString(),QString("https://example.org/boundary"));
+        QCOMPARE(first.value("folder").toString(),temp.filePath("Example"));
+        QCOMPARE(first.value("targetHeight").toInt(),720);
+        QCOMPARE(backend.tasks().last().toMap().value("url").toString(),QString("https://example.org/short"));
+        backend.scanChannel(url,720,"02.03.2024");
+        QTRY_VERIFY(!backend.channelScanning());
+        QVERIFY(backend.channelStatus().contains(QStringLiteral("Нет новых видео")));
+        QCOMPARE(backend.channelPreview()->count(),0);
+        QCOMPARE(backend.tasks().size(),2);
+        backend.scanChannel(url,720);
+        QTRY_VERIFY(!backend.channelScanning());
+        QVERIFY(backend.m_channel.arguments().contains("--flat-playlist"));
+        QCOMPARE(backend.channelPreview()->count(),3);
+        backend.enqueueChannel();
+        QCOMPARE(backend.tasks().size(),5);
+    }
+    void playlistSelection() {
+        MediaBackend backend;
+        const QString url="https://youtube.com/watch?v=abcdefghijk&list=PLdemo&index=4";
+        const QString folder=temp.filePath("Road trip");
+        auto preview=backend.channelPreview();
+        backend.scanChannel(url,720,"29.02.2024","01.03.2024",{"video","short"},true);
+        QCOMPARE(backend.m_channel.arguments().last(),QString("https://www.youtube.com/playlist?list=PLdemo"));
+        QTRY_VERIFY(!backend.channelScanning());
+        QCOMPARE(preview->name(),QString("Road trip"));
+        QCOMPARE(preview->folder(),folder);
+        QVERIFY(!QFileInfo::exists(folder));
+        QCOMPARE(preview->count(),3);
+        QCOMPARE(preview->selectedCount(),3);
+        QCOMPARE(preview->totalBytes(),15000000);
+        QCOMPARE(preview->unknownSizes(),1);
+        QVERIFY(backend.tasks().isEmpty());
+        preview->setAll(false);
+        backend.enqueueChannel();
+        QVERIFY(backend.tasks().isEmpty());
+        QCOMPARE(preview->totalBytes(),0);
+        QCOMPARE(preview->unknownSizes(),0);
+        preview->setChosen(-1,true);
+        preview->setChosen(3,true);
+        preview->setChosen(1,true);
+        preview->setChosen(0,true);
+        preview->setChosen(0,true);
+        QCOMPARE(preview->totalBytes(),15000000);
+        QCOMPARE(preview->selectedCount(),2);
+        backend.enqueueChannel();
+        QCOMPARE(preview->count(),0);
+        QCOMPARE(backend.tasks().size(),2);
+        QCOMPARE(backend.tasks().first().toMap().value("url").toString(),QString("https://example.org/a"));
+        QCOMPARE(backend.tasks().last().toMap().value("url").toString(),QString("https://example.org/shorts/b"));
+        QCOMPARE(backend.tasks().last().toMap().value("targetHeight").toInt(),720);
+        QCOMPARE(backend.tasks().last().toMap().value("folder").toString(),folder);
+        backend.enqueueChannel();
+        QCOMPARE(backend.tasks().size(),2);
+        backend.scanChannel(url,1080,{},"01.03.2024",{"stream"});
+        QTRY_VERIFY(!backend.channelScanning());
+        QCOMPARE(preview->count(),1);
+        QCOMPARE(preview->plan().videos.first().toMap().value("kind").toString(),QString("stream"));
+        QVERIFY(backend.m_channel.arguments().contains("--flat-playlist"));
+        backend.cancelChannel();
+        backend.enqueueChannel();
+        QCOMPARE(backend.tasks().size(),2);
+    }
+    void cancelChannelDateCheck() {
+        MediaBackend backend;
+        backend.scanChannel("https://example.org/slow-channel",1080,"01.01.2024");
+        QTRY_VERIFY(backend.m_channel.arguments().contains("--batch-file"));
+        QVERIFY(backend.channelScanning());
+        backend.cancelChannel();
+        QTRY_VERIFY(!backend.channelScanning());
+        QVERIFY(backend.tasks().isEmpty());
+        QVERIFY(backend.channelStatus().contains(QStringLiteral("отменено")));
+    }
+    void channelDateDialog() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(win);
+        win->resize(760,560);
+        auto ctx=qmlContext(win);
+        auto popup=ctx->objectForName("channelPopup");
+        auto field=ctx->objectForName("channelFromDate");
+        auto button=ctx->objectForName("startChannelButton");
+        QVERIFY(popup && field && button);
+        ctx->objectForName("urlInput")->setProperty("text","https://example.org/channel");
+        QVERIFY(QMetaObject::invokeMethod(popup,"open"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QVERIFY(field->property("text").toString().isEmpty());
+        field->setProperty("text","01.03.2024");
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/channel.png"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QVERIFY(!field->property("enabled").toBool());
+        QTRY_VERIFY(!backend.channelScanning());
+        QVERIFY(field->property("enabled").toBool());
+        QCOMPARE(backend.channelPreview()->count(),1);
+        QVERIFY(backend.tasks().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QCOMPARE(backend.tasks().size(),1);
+        QCOMPARE(backend.tasks().first().toMap().value("url").toString(),QString("https://example.org/short"));
+    }
+    void playlistDialog() {
+        MediaBackend backend;
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(win && QTest::qWaitForWindowExposed(win));
+        win->resize(760,560);
+        auto ctx=qmlContext(win);
+        auto popup=ctx->objectForName("channelPopup");
+        auto list=ctx->objectForName("channelList");
+        auto button=ctx->objectForName("startChannelButton");
+        auto selectAll=ctx->objectForName("channelSelectAll");
+        QVERIFY(popup && list && button && selectAll);
+        ctx->objectForName("urlInput")->setProperty("text","https://www.youtube.com/playlist?list=PLdemo");
+        QVERIFY(QMetaObject::invokeMethod(ctx->objectForName("analyzeButton"),"clicked"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QVERIFY(!backend.analyzing());
+        ctx->objectForName("channelQuality")->setProperty("currentIndex",2);
+        ctx->objectForName("channelFromDate")->setProperty("text","29.02.2024");
+        ctx->objectForName("channelToDate")->setProperty("text","01.03.2024");
+        ctx->objectForName("channelStreams")->setProperty("checked",false);
+        ctx->objectForName("estimateChannelSize")->setProperty("checked",true);
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QTRY_VERIFY(!backend.channelScanning());
+        QTRY_COMPARE(list->property("count").toInt(),3);
+        QVERIFY(backend.tasks().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(selectAll,"clicked"));
+        QVERIFY(!button->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(selectAll,"clicked"));
+        QVERIFY(button->property("enabled").toBool());
+        list->setProperty("currentIndex",0);
+        QTRY_VERIFY(list->property("currentItem").value<QQuickItem *>());
+        auto row=list->property("currentItem").value<QQuickItem *>();
+        QTRY_VERIFY(row->width()>200);
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,row->mapToScene(QPointF(175,30)).toPoint());
+        QTRY_COMPARE(backend.channelPreview()->selectedCount(),2);
+        QCOMPARE(backend.channelPreview()->totalBytes(),5000000);
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) {
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/playlist.png"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(button,"clicked"));
+        QCOMPARE(backend.tasks().size(),2);
+        QCOMPARE(backend.tasks().first().toMap().value("url").toString(),QString("https://example.org/shorts/b"));
+        QCOMPARE(backend.tasks().last().toMap().value("url").toString(),QString("https://example.org/c"));
+    }
+    void largePreviewKeepsSelection() {
+        MediaBackend backend;
+        backend.setLanguage("en");
+        backend.setDarkTheme(false);
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(win && QTest::qWaitForWindowExposed(win));
+        auto ctx=qmlContext(win);
+        auto popup=ctx->objectForName("channelPopup");
+        auto list=ctx->objectForName("channelList");
+        QVERIFY(popup && list);
+        ChannelPlanResult plan;
+        plan.channelName="Science";
+        for (int i=0;i<500;++i)
+            plan.videos.append(QVariantMap{{"url",QString("https://example.org/%1").arg(i)},
+                {"title",QString("Episode %1").arg(i+1)},{"kind","video"},{"duration","00:05:00"}});
+        backend.channelPreview()->load(plan,temp.filePath("Science"));
+        QVERIFY(QMetaObject::invokeMethod(popup,"open"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTRY_COMPARE(list->property("count").toInt(),500);
+        list->setProperty("currentIndex",0);
+        auto current=[list](){return list->property("currentItem").value<QQuickItem *>();};
+        QTRY_VERIFY(current() && current()->width()>200);
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,current()->mapToScene(QPointF(18,30)).toPoint());
+        QTRY_COMPARE(backend.channelPreview()->selectedCount(),499);
+        list->setProperty("currentIndex",499);
+        QTRY_VERIFY(current() && current()->property("index").toInt()==499 && current()->property("chosen").toBool());
+        list->setProperty("currentIndex",0);
+        QTRY_VERIFY(current() && current()->property("index").toInt()==0 && !current()->property("chosen").toBool());
+        QVERIFY(QMetaObject::invokeMethod(popup,"close"));
+        QTRY_COMPARE(backend.channelPreview()->count(),0);
+        QVERIFY(backend.tasks().isEmpty());
+    }
     void shutdownDuringChannelDownload() {
         {
             MediaBackend backend;
@@ -1056,6 +1281,54 @@ int main(int argc,char **argv) {
     if (app.arguments().last()=="https://example.org/signin") {
         fputs("ERROR: Sign in to confirm your age",stderr);
         return 1;
+    }
+    if (app.arguments().contains("--flat-playlist") && app.arguments().last()=="https://example.org/channel") {
+        puts(R"({"_type":"playlist","channel":"Example","entries":[
+            {"url":"https://example.org/old","upload_date":"20240228"},
+            {"url":"https://example.org/boundary","upload_date":"20240229"},
+            {"url":"https://example.org/unavailable"},
+            {"url":"https://example.org/replay","live_status":"was_live"},
+            {"url":"https://example.org/short"},
+            {"url":"https://example.org/upcoming","live_status":"is_upcoming"}
+        ]})");
+        return 0;
+    }
+    if (app.arguments().contains("--flat-playlist") && app.arguments().last()=="https://example.org/slow-channel") {
+        puts(R"({"_type":"playlist","entries":[{"url":"https://example.org/wait"}]})");
+        return 0;
+    }
+    if (app.arguments().contains("--flat-playlist") && app.arguments().last()=="https://www.youtube.com/playlist?list=PLdemo") {
+        puts(R"({"_type":"playlist","title":"Road trip","channel":"Author","entries":[
+            {"url":"https://example.org/a","title":"Iceland in winter","upload_date":"20240229","duration":180},
+            {"url":"https://example.org/shorts/b","title":"Northern lights","duration":40},
+            {"url":"https://example.org/c","title":"Coastal roads","upload_date":"20240301","duration":412},
+            {"url":"https://example.org/d","title":"Behind the scenes","upload_date":"20240229","live_status":"was_live"},
+            {"url":"https://example.org/e","upload_date":"20240302"},
+            {"url":"https://example.org/f","upload_date":"20240228"}
+        ]})");
+        return 0;
+    }
+    if (app.arguments().contains("--batch-file")) {
+        if (!app.arguments().contains("--simulate") || !app.arguments().contains("--no-playlist")) return 2;
+        QFile input;
+        if (!input.open(stdin,QIODevice::ReadOnly|QIODevice::Text)) return 2;
+        const auto urls=input.readAll();
+        if (urls=="https://example.org/a\nhttps://example.org/shorts/b\nhttps://example.org/c\n") {
+            if (!app.arguments().contains("res:720,fps") || !app.arguments().contains("--format")) return 2;
+            puts(R"({"original_url":"https://example.org/shorts/b","upload_date":"20240301","duration":40,"tbr":1000})");
+            puts(R"({"webpage_url":"https://example.org/a","filesize_approx":10000000})");
+            puts(R"({"original_url":"https://example.org/c"})");
+            return 0;
+        }
+        if (urls=="https://example.org/wait\n") {
+            QTimer::singleShot(15000,&app,&QCoreApplication::quit);
+            return app.exec();
+        }
+        const QByteArray remaining="https://example.org/unavailable\nhttps://example.org/replay\n";
+        if (urls!=remaining && urls!=remaining+"https://example.org/short\n") return 2;
+        puts(R"({"original_url":"https://example.org/replay","release_date":"20230228"})");
+        if (urls!=remaining) puts(R"({"original_url":"https://example.org/short","upload_date":"20240301"})");
+        return 1; // One unavailable video, other results still apply.
     }
     if (app.arguments().contains("--dump-single-json") && app.arguments().last()=="https://example.org/audio") {
         puts(R"({"formats":[{"format_id":"a","ext":"m4a","vcodec":"none","acodec":"aac","abr":128}]})");

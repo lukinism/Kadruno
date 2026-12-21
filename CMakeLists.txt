@@ -3,7 +3,7 @@ if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
   # The managed macOS FFmpeg build requires macOS 14 or newer.
   set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS version")
 endif()
-project(Kadruno VERSION 0.6.0 LANGUAGES CXX)
+project(Kadruno VERSION 0.7.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +14,7 @@ set(MEDIA_BACKEND_SOURCES
     src/FormatSelector.hpp src/FormatSelector.cpp
     src/ThumbnailSelector.hpp src/ThumbnailSelector.cpp
     src/ChannelPlan.hpp src/ChannelPlan.cpp
+    src/ChannelPreview.hpp src/ChannelPreview.cpp
 )
 qt_add_executable(Kadruno src/main.cpp ${MEDIA_BACKEND_SOURCES}
     src/ToolInstaller.hpp src/ToolInstaller.cpp

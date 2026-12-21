@@ -221,11 +221,18 @@ ApplicationWindow {
     function currentAudio() {
         return audioRate.model?.[audioRate.currentIndex]?.stream || null
     }
+    function analyzeInput() {
+        if (backend.isCollectionUrl(urlInput.text)) channelPopup.open()
+        else backend.analyze(urlInput.text)
+    }
     function estimatedSize() {
         const v=currentVideo()
         const a=currentAudio()
         const size=videoOnly ? v?.bytes : audioOnly ? (extractAudio ? 0 : a?.bytes)
                              : v?.bytes && (v.hasAudio || a?.bytes) ? v.bytes+(v.hasAudio ? 0 : a.bytes) : 0
+        return formatSize(size)
+    }
+    function formatSize(size) {
         if (!size) return qsTranslate("UI","Размер неизвестен")
         const unit=size>=1e9 ? 1e9 : size>=1e6 ? 1e6 : 1e3
         return "≈ "+(size/unit).toLocaleString(Qt.locale(backend.uiLanguage),"f",unit===1e9 ? 2 : 1)
@@ -595,7 +602,7 @@ ApplicationWindow {
             Label { text: backend.queuePaused ? qsTranslate("UI","Загрузки на паузе") : window.activeCount() > 0 ? qsTranslate("UI","Идёт загрузка") : qsTranslate("UI","Готово к загрузке"); color: window.muted; font.pixelSize: 12 }
             Item { Layout.fillWidth: true }
             Label { text: backend.analyzing ? qsTranslate("UI","Анализ ссылки…") : ""; color: window.muted }
-            Label { visible: backend.channelScanning; text: qsTranslate("UI","Сканирование канала…"); color: window.muted }
+            Label { visible: backend.channelScanning; text: qsTranslate("UI","Получаем список…"); color: window.muted }
         }
     }
 
@@ -635,7 +642,7 @@ ApplicationWindow {
                 }
                 Button {
                     id: channelButton
-                    text: qsTranslate("UI","Выкачать канал")
+                    text: qsTranslate("UI","Канал или плейлист")
                     enabled: urlInput.text.length > 0
                     Layout.preferredWidth: 144; Layout.preferredHeight: 32
                     font.pixelSize: 12; font.bold: true
@@ -671,7 +678,7 @@ ApplicationWindow {
                         border.color: analyzeButton.enabled ? window.accentLine : window.stroke
                         Behavior on color { ColorAnimation { duration: 120 } }
                     }
-                    onClicked: backend.analyze(urlInput.text)
+                    onClicked: window.analyzeInput()
                 }
             }
             Item {
@@ -691,7 +698,7 @@ ApplicationWindow {
                         border.color: urlInput.activeFocus ? window.accent : urlInput.hovered ? window.strongLine : window.stroke
                         Behavior on border.color { ColorAnimation { duration: 120 } }
                     }
-                    onAccepted: backend.analyze(text)
+                    onAccepted: window.analyzeInput()
                 }
                 Button {
                     id: pasteButton
@@ -700,7 +707,7 @@ ApplicationWindow {
                     width: 38; height: 34
                     contentItem: UiIcon { name: "clipboard-paste"; tint: pasteButton.hovered ? window.accent : window.secondary }
                     background: Rectangle { color: pasteButton.hovered ? window.hover : window.inset; radius: 9 }
-                    onClicked: { urlInput.text=backend.pasteUrl(); if (urlInput.text.length) backend.analyze(urlInput.text) }
+                    onClicked: { urlInput.text=backend.pasteUrl(); if (urlInput.text.length) window.analyzeInput() }
                     ToolTip.visible: hovered; ToolTip.text: qsTranslate("UI","Вставить из буфера")
                 }
             }
@@ -1331,61 +1338,262 @@ ApplicationWindow {
         }
     }
 
+    component ChannelDateField: TextField {
+        id: dateField
+        Layout.preferredWidth: 140; Layout.preferredHeight: 44
+        placeholderText: qsTranslate("UI","ДД.ММ.ГГГГ")
+        placeholderTextColor: window.disabledInk
+        color: enabled ? window.ink : window.disabledInk
+        font.pixelSize: 15; leftPadding: 12; rightPadding: 12
+        selectByMouse: true
+        background: Rectangle {
+            radius: 11; color: dateField.enabled ? window.field : window.faint
+            border.color: dateField.activeFocus ? window.accent : window.stroke
+        }
+    }
+
     Popup {
         id: channelPopup
-        x: (window.width - width) / 2
-        y: (window.height - height) / 2
-        width: Math.min(480, window.width - 48)
-        height: 320
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        readonly property var preview: backend.channelPreview
+        readonly property bool reviewing: preview.count > 0
+        property bool edited: false
+        width: Math.min(reviewing ? 720 : 620, window.width - 40)
+        height: reviewing ? Math.min(620,window.height - 44) : 426
+        padding: 24
         modal: true
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape
+        onClosed: backend.cancelChannel()
         background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        function scan() {
+            const kinds=[]
+            if (channelVideos.checked) kinds.push("video")
+            if (channelShorts.checked) kinds.push("short")
+            if (channelStreams.checked) kinds.push("stream")
+            edited=false
+            backend.scanChannel(urlInput.text,channelQuality.currentValue,channelFromDate.text,
+                                channelToDate.text,kinds,estimateChannelSize.checked)
+        }
+        function kindName(kind) {
+            if (kind === "stream") return qsTranslate("UI","Запись трансляции")
+            return kind === "short" ? "Shorts" : qsTranslate("UI","Видео")
+        }
+
         ColumnLayout {
-            anchors.fill: parent; anchors.margins: 20; spacing: 10
-            Label { text: qsTranslate("UI","Выкачать канал"); font.pixelSize: 19; font.bold: true; color: window.ink }
+            anchors.fill: parent; spacing: 12
+            RowLayout {
+                Layout.fillWidth: true; spacing: 12
+                Rectangle {
+                    Layout.preferredWidth: 44; Layout.preferredHeight: 44
+                    radius: 12; color: window.accentSoft
+                    UiIcon { anchors.centerIn: parent; name: "list-video"; tint: window.accentInk; size: 23 }
+                }
+                ColumnLayout {
+                    spacing: 3; Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: channelPopup.reviewing ? channelPopup.preview.name : qsTranslate("UI","Канал или плейлист")
+                        font.pixelSize: 20; font.bold: true; color: window.ink
+                    }
+                    Label {
+                        Layout.fillWidth: true; elide: Text.ElideMiddle; textFormat: Text.PlainText
+                        text: channelPopup.reviewing ? channelPopup.preview.folder : urlInput.text
+                        color: window.muted; font.pixelSize: 12
+                    }
+                }
+                Label {
+                    visible: channelPopup.reviewing
+                    text: channelQuality.displayText; font.pixelSize: 13; color: window.accentInk
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: window.line }
+
+            ColumnLayout {
+                visible: !channelPopup.reviewing
+                enabled: !backend.channelScanning
+                Layout.fillWidth: true; spacing: 10
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 3; columnSpacing: 12; rowSpacing: 6
+                    Label { text: qsTranslate("UI","Примерное качество"); color: window.muted; font.pixelSize: 13 }
+                    Label { id: fromLabel; text: qsTranslate("UI","С даты"); color: window.muted; font.pixelSize: 13 }
+                    Label { id: toLabel; text: qsTranslate("UI","По дату"); color: window.muted; font.pixelSize: 13 }
+                    StyledCombo {
+                        id: channelQuality
+                        Layout.fillWidth: true
+                        model: [
+                            {label:"360p",value:360},{label:"480p",value:480},{label:"720p · HD",value:720},
+                            {label:"1080p · Full HD",value:1080},{label:"1440p · QHD",value:1440},
+                            {label:"2160p · 4K",value:2160},{label:qsTranslate("UI","Максимально доступное"),value:0}
+                        ]
+                        currentIndex: 3
+                        onActivated: channelPopup.edited=true
+                    }
+                    ChannelDateField {
+                        id: channelFromDate
+                        Accessible.name: fromLabel.text
+                        onTextEdited: channelPopup.edited=true
+                    }
+                    ChannelDateField {
+                        id: channelToDate
+                        Accessible.name: toLabel.text
+                        onTextEdited: channelPopup.edited=true
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: channelFromDate.text.trim().length || channelToDate.text.trim().length
+                        ? qsTranslate("UI","Обе даты включены. Видео без даты публикации будут пропущены.")
+                        : qsTranslate("UI","Оставьте даты пустыми для загрузки за всё время.")
+                    color: window.muted; font.pixelSize: 12
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 24
+                    StyledCheckBox {
+                        id: channelVideos; text: qsTranslate("UI","Видео")
+                        checked: true; onToggled: channelPopup.edited=true
+                    }
+                    StyledCheckBox {
+                        id: channelShorts; text: "Shorts"
+                        checked: true; onToggled: channelPopup.edited=true
+                    }
+                    StyledCheckBox {
+                        id: channelStreams; text: qsTranslate("UI","Записи трансляций")
+                        checked: true; onToggled: channelPopup.edited=true
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: window.line }
+                StyledCheckBox {
+                    id: estimateChannelSize
+                    text: qsTranslate("UI","Оценить размер загрузки")
+                    onToggled: channelPopup.edited=true
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: qsTranslate("UI","Для проверки дат и размера может потребоваться запрос к каждому видео.")
+                    color: window.muted; font.pixelSize: 12
+                }
+            }
+
+            RowLayout {
+                visible: channelPopup.reviewing; Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true; color: window.ink; font.pixelSize: 14; font.bold: true
+                    text: qsTranslate("UI","Выбрано %1 из %2").arg(channelPopup.preview.selectedCount).arg(channelPopup.preview.count)
+                }
+                DialogButton {
+                    id: channelSelectAll
+                    readonly property bool all: channelPopup.preview.selectedCount === channelPopup.preview.count
+                    text: all ? qsTranslate("UI","Снять все") : qsTranslate("UI","Выбрать все")
+                    onClicked: channelPopup.preview.setAll(!all)
+                }
+            }
+            ListView {
+                id: channelList
+                visible: channelPopup.reviewing
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+                clip: true; spacing: 4
+                model: channelPopup.opened && channelPopup.reviewing ? channelPopup.preview : null
+                ScrollBar.vertical: ScrollBar { }
+                delegate: ItemDelegate {
+                    id: previewRow
+                    required property int index
+                    required property var video
+                    required property bool chosen
+                    width: channelList.width - 12; height: 66; padding: 8
+                    Accessible.name: video.title
+                    Accessible.checkable: true; Accessible.checked: chosen
+                    onClicked: channelPopup.preview.setChosen(index,!chosen)
+                    background: Rectangle {
+                        radius: 10; color: previewRow.hovered ? window.hover : window.field
+                        border.color: previewRow.visualFocus ? window.accent : window.line
+                    }
+                    contentItem: RowLayout {
+                        spacing: 12
+                        StyledCheckBox {
+                            checked: previewRow.chosen
+                            Accessible.name: previewRow.video.title
+                            onToggled: channelPopup.preview.setChosen(previewRow.index,checked)
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: 86; Layout.preferredHeight: 48
+                            radius: 5; color: window.inset
+                            Image {
+                                id: rowImage; anchors.fill: parent; asynchronous: true
+                                source: previewRow.video.thumbnail || ""
+                                sourceSize.width: 172; sourceSize.height: 96
+                                fillMode: Image.PreserveAspectCrop; clip: true
+                            }
+                            UiIcon { anchors.centerIn: parent; name: "film"; tint: window.muted; visible: rowImage.status !== Image.Ready }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: previewRow.video.title; color: window.ink; font.pixelSize: 14; font.weight: Font.DemiBold
+                                ToolTip.visible: previewRow.hovered && truncated
+                                ToolTip.text: text
+                            }
+                            Label {
+                                Layout.fillWidth: true; elide: Text.ElideRight
+                                text: [channelPopup.kindName(previewRow.video.kind),
+                                       previewRow.video.published ? Qt.formatDate(previewRow.video.published,"dd.MM.yyyy") : "",
+                                       previewRow.video.duration].filter(Boolean).join("   ·   ")
+                                color: window.muted; font.pixelSize: 12
+                            }
+                        }
+                        Label {
+                            visible: estimateChannelSize.checked
+                            text: previewRow.video.bytes ? window.formatSize(previewRow.video.bytes) : "—"
+                            color: window.muted; font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+            Item { visible: !channelPopup.reviewing; Layout.fillHeight: true }
             Label {
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: qsTranslate("UI","Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала.")
-                color: window.muted; font.pixelSize: 13
+                id: channelStatusLabel
+                visible: !channelPopup.edited && backend.channelStatus.length > 0
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: backend.channelStatus; textFormat: Text.PlainText
+                color: window.accentInk; font.pixelSize: 12
+                maximumLineCount: 2; elide: Text.ElideRight
             }
-            Label { text: qsTranslate("UI","Примерное качество"); color: window.muted; font.pixelSize: 13 }
-            StyledCombo {
-                id: channelQuality
-                Layout.fillWidth: true
-                model: [
-                    {label:"360p",value:360},{label:"480p",value:480},{label:"720p · HD",value:720},
-                    {label:"1080p · Full HD",value:1080},{label:"1440p · QHD",value:1440},
-                    {label:"2160p · 4K",value:2160},{label:qsTranslate("UI","Максимально доступное"),value:0}
-                ]
-                currentIndex: 3
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: qsTranslate("UI","Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции.")
-                color: window.muted; font.pixelSize: 11
-            }
-            Label {
-                visible: backend.channelStatus.length > 0
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: backend.channelStatus; color: window.accentInk; font.pixelSize: 12
-                maximumLineCount: 3; elide: Text.ElideRight
-            }
-            Item { Layout.fillHeight: true }
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                Item { Layout.fillWidth: true }
-                Button { visible: backend.channelScanning; text: qsTranslate("UI","Отмена"); onClicked: backend.cancelChannel() }
-                DialogButton { text: qsTranslate("UI","Закрыть"); onClicked: channelPopup.close() }
+                Label {
+                    visible: channelPopup.reviewing && estimateChannelSize.checked && channelPopup.preview.selectedCount > 0
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    color: window.secondary; font.pixelSize: 13
+                    text: window.formatSize(channelPopup.preview.totalBytes) +
+                          (channelPopup.preview.totalBytes && channelPopup.preview.unknownSizes
+                           ? qsTranslate("UI"," · ещё %1 без оценки").arg(channelPopup.preview.unknownSizes) : "")
+                }
+                Item { Layout.fillWidth: true; visible: !channelPopup.reviewing || !estimateChannelSize.checked || !channelPopup.preview.selectedCount }
+                DialogButton {
+                    visible: channelPopup.reviewing
+                    text: qsTranslate("UI","Назад")
+                    onClicked: backend.cancelChannel()
+                }
+                DialogButton {
+                    text: backend.channelScanning ? qsTranslate("UI","Отмена") : qsTranslate("UI","Закрыть")
+                    onClicked: backend.channelScanning ? backend.cancelChannel() : channelPopup.close()
+                }
                 Button {
                     id: startChannelButton
-                    palette.buttonText: "white"
-                    text: backend.channelScanning ? qsTranslate("UI","Получаем список…") : qsTranslate("UI","Начать загрузку")
-                    enabled: !backend.channelScanning
-                    onClicked: backend.scanChannel(urlInput.text,channelQuality.currentValue)
+                    palette.buttonText: "white"; font.pixelSize: 13; font.weight: Font.DemiBold
+                    Layout.preferredHeight: 35; horizontalPadding: 16
+                    text: backend.channelScanning ? qsTranslate("UI","Получаем список…")
+                          : channelPopup.reviewing ? qsTranslate("UI","Скачать (%1)").arg(channelPopup.preview.selectedCount)
+                          : qsTranslate("UI","Показать видео")
+                    enabled: !backend.channelScanning && (channelPopup.reviewing ? channelPopup.preview.selectedCount > 0
+                        : channelVideos.checked || channelShorts.checked || channelStreams.checked)
+                    onClicked: channelPopup.reviewing ? backend.enqueueChannel() : channelPopup.scan()
                     background: Rectangle {
                         radius: 9
-                        color: startChannelButton.enabled ? window.primary : window.inset
+                        color: !startChannelButton.enabled ? window.inset : startChannelButton.hovered ? window.primaryHover : window.primary
                     }
                 }
             }

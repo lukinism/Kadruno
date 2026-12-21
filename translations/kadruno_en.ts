@@ -200,16 +200,116 @@
         <translation>Analyzing link…</translation>
     </message>
     <message>
-        <source>Сканирование канала…</source>
-        <translation>Scanning channel…</translation>
+        <source>Канал или плейлист</source>
+        <translation>Channel or playlist</translation>
+    </message>
+    <message>
+        <source>Запись трансляции</source>
+        <translation>Archived stream</translation>
+    </message>
+    <message>
+        <source>С даты</source>
+        <translation>From date</translation>
+    </message>
+    <message>
+        <source>По дату</source>
+        <translation>To date</translation>
+    </message>
+    <message>
+        <source>Обе даты включены. Видео без даты публикации будут пропущены.</source>
+        <translation>Both dates are inclusive. Videos with unknown publication dates will be skipped.</translation>
+    </message>
+    <message>
+        <source>Оставьте даты пустыми для загрузки за всё время.</source>
+        <translation>Leave both dates blank to include all dates.</translation>
+    </message>
+    <message>
+        <source>Записи трансляций</source>
+        <translation>Archived streams</translation>
+    </message>
+    <message>
+        <source>Оценить размер загрузки</source>
+        <translation>Estimate download size</translation>
+    </message>
+    <message>
+        <source>Для проверки дат и размера может потребоваться запрос к каждому видео.</source>
+        <translation>Checking dates and sizes may require a separate request for each video.</translation>
+    </message>
+    <message>
+        <source>Выбрано %1 из %2</source>
+        <translation>%1 of %2 selected</translation>
+    </message>
+    <message>
+        <source>Снять все</source>
+        <translation>Deselect all</translation>
+    </message>
+    <message>
+        <source>Выбрать все</source>
+        <translation>Select all</translation>
+    </message>
+    <message>
+        <source> · ещё %1 без оценки</source>
+        <translation> · %1 more with unknown size</translation>
+    </message>
+    <message>
+        <source>Назад</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Скачать (%1)</source>
+        <translation>Download (%1)</translation>
+    </message>
+    <message>
+        <source>Показать видео</source>
+        <translation>Preview videos</translation>
+    </message>
+    <message>
+        <source>По этой ссылке нет канала или плейлиста.</source>
+        <translation>This URL does not contain a channel or playlist.</translation>
+    </message>
+    <message>
+        <source>Нет доступных видео.</source>
+        <translation>No available videos.</translation>
+    </message>
+    <message>
+        <source>Введите ссылку на канал или плейлист.</source>
+        <translation>Enter a channel or playlist URL.</translation>
+    </message>
+    <message>
+        <source>Выберите хотя бы один тип видео.</source>
+        <translation>Select at least one video type.</translation>
+    </message>
+    <message>
+        <source>Начальная дата позже конечной.</source>
+        <translation>The start date is after the end date.</translation>
+    </message>
+    <message>
+        <source>Получаем список видео…</source>
+        <translation>Fetching videos…</translation>
+    </message>
+    <message>
+        <source>Проверяем видео… %1 из %2</source>
+        <translation>Checking videos… %1 of %2</translation>
+    </message>
+    <message>
+        <source>Нет новых видео по выбранным условиям.</source>
+        <translation>No new videos match your filters.</translation>
+    </message>
+    <message>
+        <source>Пропущено %1</source>
+        <translation>Skipped %1</translation>
+    </message>
+    <message>
+        <source>Без даты %1</source>
+        <translation>Unknown date %1</translation>
+    </message>
+    <message>
+        <source>Не удалось создать папку: </source>
+        <translation>Could not create the folder: </translation>
     </message>
     <message>
         <source>Ссылка</source>
         <translation>Video URL</translation>
-    </message>
-    <message>
-        <source>Выкачать канал</source>
-        <translation>Download channel</translation>
     </message>
     <message>
         <source>Анализ…</source>
@@ -380,8 +480,8 @@
         <translation>Remove (</translation>
     </message>
     <message>
-        <source>Все видео добавятся в очередь и сохранятся в отдельной папке с названием канала.</source>
-        <translation>Videos will be queued and saved in a folder named after the channel.</translation>
+        <source>ДД.ММ.ГГГГ</source>
+        <translation>DD.MM.YYYY</translation>
     </message>
     <message>
         <source>Примерное качество</source>
@@ -392,20 +492,12 @@
         <translation>Best available</translation>
     </message>
     <message>
-        <source>Для каждого видео будет выбрано качество около указанного. Для YouTube включены видео, Shorts и завершённые трансляции.</source>
-        <translation>The closest available resolution will be used. YouTube channels include videos, Shorts and archived live streams.</translation>
-    </message>
-    <message>
         <source>Закрыть</source>
         <translation>Close</translation>
     </message>
     <message>
         <source>Получаем список…</source>
         <translation>Fetching videos…</translation>
-    </message>
-    <message>
-        <source>Начать загрузку</source>
-        <translation>Start download</translation>
     </message>
     <message>
         <source>Открыть Kadruno </source>
@@ -500,14 +592,6 @@
         <translation>Check for updates</translation>
     </message>
     <message>
-        <source>Ссылка не содержит список видео канала.</source>
-        <translation>This URL does not contain a channel playlist.</translation>
-    </message>
-    <message>
-        <source>В канале не найдено доступных видео.</source>
-        <translation>No available videos found on this channel.</translation>
-    </message>
-    <message>
         <source>Язык не указан</source>
         <translation>Unknown language</translation>
     </message>
@@ -556,8 +640,16 @@
         <translation>Could not start yt-dlp: </translation>
     </message>
     <message>
-        <source>Получение списка видео заняло больше 15 минут.</source>
-        <translation>Fetching the video list took over 15 minutes.</translation>
+        <source>Нет ответа от yt-dlp в течение 15 минут.</source>
+        <translation>No response from yt-dlp for 15 minutes.</translation>
+    </message>
+    <message>
+        <source>Введите дату в формате ДД.ММ.ГГГГ.</source>
+        <translation>Enter a date in DD.MM.YYYY format.</translation>
+    </message>
+    <message>
+        <source>Дата не может быть позже сегодняшней.</source>
+        <translation>The date cannot be in the future.</translation>
     </message>
     <message>
         <source>Список видео слишком велик для обработки.</source>
@@ -574,10 +666,6 @@
     <message>
         <source>yt-dlp вернул некорректный список видео.</source>
         <translation>yt-dlp returned an invalid video list.</translation>
-    </message>
-    <message>
-        <source>Не удалось создать папку канала: </source>
-        <translation>Could not create the channel folder: </translation>
     </message>
     <message>
         <source>Максимум</source>
@@ -608,20 +696,12 @@
         <translation>yt-dlp not found. Set its path in settings.</translation>
     </message>
     <message>
-        <source>Введите ссылку на канал, а не на отдельное видео.</source>
-        <translation>Enter a channel URL instead of a video URL.</translation>
-    </message>
-    <message>
         <source>Выберите качество из списка.</source>
         <translation>Select a quality from the list.</translation>
     </message>
     <message>
         <source>Папка сохранения недоступна для записи.</source>
         <translation>The destination folder is not writable.</translation>
-    </message>
-    <message>
-        <source>Получаем список видео канала…</source>
-        <translation>Fetching channel videos…</translation>
     </message>
     <message>
         <source>Папка недоступна для записи.</source>

@@ -1,4 +1,5 @@
 #pragma once
+#include "ChannelPreview.hpp"
 #include <QTranslator>
 #include <QMap>
 #include <QObject>
@@ -6,6 +7,7 @@
 #include <QJsonObject>
 #include <QSqlDatabase>
 #include <QTimer>
+#include <QHash>
 #include <QVariantList>
 
 class MediaBackend final : public QObject {
@@ -17,6 +19,7 @@ class MediaBackend final : public QObject {
     Q_PROPERTY(bool analyzing READ analyzing NOTIFY analyzingChanged)
     Q_PROPERTY(bool channelScanning READ channelScanning NOTIFY channelChanged)
     Q_PROPERTY(QString channelStatus READ channelStatus NOTIFY channelChanged)
+    Q_PROPERTY(ChannelPreview *channelPreview READ channelPreview CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString browser READ browser WRITE setBrowser NOTIFY browserChanged)
     Q_PROPERTY(QStringList browsers READ browsers NOTIFY browsersChanged)
@@ -43,6 +46,7 @@ public:
     bool analyzing() const { return m_analyzing; }
     bool channelScanning() const { return m_channelScanning; }
     QString channelStatus() const { return m_channelStatus; }
+    ChannelPreview *channelPreview() { return &m_preview; }
     QString error() const { return m_error; }
     QVariantMap video() const { return m_video; }
     QVariantList videoFormats() const { return m_videos; }
@@ -62,7 +66,11 @@ public:
     Q_INVOKABLE bool changelogPending() const;
     Q_INVOKABLE void markChangelogShown();
     Q_INVOKABLE void analyze(const QString &url);
-    Q_INVOKABLE void scanChannel(const QString &url,int targetHeight);
+    Q_INVOKABLE bool isCollectionUrl(const QString &url) const { return ChannelPlan::isYouTubeCollection(url); }
+    Q_INVOKABLE void scanChannel(const QString &url,int targetHeight,const QString &fromDate=QString(),
+                                 const QString &toDate=QString(),const QStringList &kinds=ChannelFilter().kinds,
+                                 bool estimateSize=false);
+    Q_INVOKABLE void enqueueChannel();
     Q_INVOKABLE void cancelChannel();
     Q_INVOKABLE bool firstToolCheck();
     Q_INVOKABLE void enqueue(const QString &videoId,const QString &audioId,bool videoOnly=false);
@@ -118,6 +126,11 @@ private:
     void updateTask(int index,const QVariantMap &changes);
     int taskIndex(const QString &id) const;
     void setChannelStatus(const QString &message);
+    void readChannelOutput();
+    void finishChannelScan(QString message);
+    void showChannelPreview();
+    void checkChannelDetails();
+    QStringList channelFormatArguments(int height) const;
     QString executable(const QString &configured,const QString &name) const;
     QStringList ytRuntimeArguments() const;
     QProcess m_analysis;
@@ -147,6 +160,11 @@ private:
     bool m_ignoreDownloadResult=false;
     QString m_channelFolder;
     int m_channelTargetHeight=1080;
+    ChannelFilter m_filter;
+    ChannelPlanResult m_channelPlan;
+    ChannelPreview m_preview;
+    QHash<QString,int> m_pendingDetails;
+    int m_detailCount=0;
     int m_active=-1;
     int m_nextIndex=0;
     QSqlDatabase m_db;

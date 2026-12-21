@@ -26,6 +26,7 @@
 #include <QStorageInfo>
 #include <QUrl>
 #include <QUuid>
+#include <utility>
 
 namespace {
 const QJsonDocument &releaseNotes() {
@@ -52,8 +53,15 @@ QString loginMessage() {
     return QCoreApplication::translate("UI","Сайт требует входа или подтверждения. Проверьте доступ к ссылке в браузере.");
 }
 QString taskId(const QVariantMap &t) { return t.value("id").toString(); }
-QString channelTaskKey(const QString &folder,const QString &url) {
-    return QDir::cleanPath(folder).toCaseFolded()+QLatin1Char('|')+url;
+QSet<QString> existingChannelUrls(const QVariantList &tasks,const QString &folder) {
+    QSet<QString> urls;
+    for (const auto &entry:tasks) {
+        const auto task=entry.toMap();
+        if (task.value("state")=="Ошибка" || task.value("state")=="Отменено") continue;
+        if (QDir::cleanPath(task.value("folder").toString()).compare(folder,Qt::CaseInsensitive)==0)
+            urls.insert(ChannelPlan::videoKey(task.value("url").toString()));
+    }
+    return urls;
 }
 
 bool historyEntry(const QVariantMap &task,bool includePaused) {
@@ -152,74 +160,40 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
     m_channelTimeout.setSingleShot(true);
     m_channelTimeout.setInterval(15*60*1000);
     connect(&m_channelTimeout,&QTimer::timeout,this,[this]{
-        m_channelError=QCoreApplication::translate("UI","Получение списка видео заняло больше 15 минут.");
+        m_channelError=QCoreApplication::translate("UI","Нет ответа от yt-dlp в течение 15 минут.");
         m_channel.kill();
     });
-    connect(&m_channel,&QProcess::readyReadStandardOutput,this,[this]{
-        m_channelOutput+=m_channel.readAllStandardOutput();
-        if (m_channelOutput.size()>128*1024*1024) {
-            m_channelError=QCoreApplication::translate("UI","Список видео слишком велик для обработки.");
-            m_channel.kill();
-        }
-    });
+    connect(&m_channel,&QProcess::readyReadStandardOutput,this,&MediaBackend::readChannelOutput);
     connect(&m_channel,&QProcess::readyReadStandardError,this,[this]{
+        if (m_detailCount) m_channelTimeout.start();
         m_channelError+=QString::fromUtf8(m_channel.readAllStandardError());
         if (m_channelError.size()>2000) m_channelError=m_channelError.right(2000);
     });
     connect(&m_channel,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
-        m_channelOutput+=m_channel.readAllStandardOutput();
+        readChannelOutput();
         m_channelError+=QString::fromUtf8(m_channel.readAllStandardError());
         m_channelTimeout.stop();
-        m_channelScanning=false;emit channelChanged();
-        if (m_channelCancelled) {setChannelStatus(QCoreApplication::translate("UI","Получение списка отменено."));return;}
-        if (status!=QProcess::NormalExit || code!=0) {
-            setChannelStatus(needsLogin(m_channelError) ? loginMessage() : QCoreApplication::translate("UI","Не удалось получить список видео: ")+m_channelError.trimmed().right(500));
+        if (m_channelCancelled) {finishChannelScan(QCoreApplication::translate("UI","Получение списка отменено."));return;}
+        // A batch with unavailable videos exits with 1. Keep usable entries.
+        const bool partial=m_detailCount && code==1 && (!m_filter.needsDate() ||
+            m_pendingDetails.size()<m_detailCount || m_channelPlan.videos.size()>m_detailCount);
+        if (status!=QProcess::NormalExit || (code!=0 && !partial)) {
+            finishChannelScan(needsLogin(m_channelError) ? loginMessage() : QCoreApplication::translate("UI","Не удалось получить список видео: ")+m_channelError.trimmed().right(500));
             return;
         }
+        if (m_detailCount) {showChannelPreview();return;}
         const auto doc=QJsonDocument::fromJson(m_channelOutput);
-        if (!doc.isObject()) {setChannelStatus(QCoreApplication::translate("UI","yt-dlp вернул некорректный список видео."));return;}
-        const ChannelPlanResult plan=ChannelPlan::build(doc.object());
-        if (!plan.error.isEmpty()) {setChannelStatus(plan.error);return;}
-        const QString folder=QDir::cleanPath(QDir(m_channelFolder).filePath(plan.folderName));
-        if (!QDir().mkpath(folder) || !QFileInfo(folder).isWritable()) {
-            setChannelStatus(QCoreApplication::translate("UI","Не удалось создать папку канала: ")+folder);return;
-        }
-        QSet<QString> existing;
-        for (const QVariant &entry:m_tasks) {
-            const auto t=entry.toMap();
-            if (t.value("state")=="Ошибка" || t.value("state")=="Отменено") continue;
-            existing.insert(channelTaskKey(t.value("folder").toString(),t.value("url").toString()));
-        }
-        QVariantList pending;
-        int duplicates=0;
-        for (const QVariant &entry:plan.videos) {
-            QVariantMap t=entry.toMap();
-            const QString key=channelTaskKey(folder,t.value("url").toString());
-            if (existing.contains(key)) {++duplicates;continue;}
-            existing.insert(key);
-            t.insert("id",QUuid::createUuid().toString(QUuid::WithoutBraces));
-            t.insert("folder",folder);
-            t.insert("channel",plan.channelName);
-            t.insert("channelId",plan.channelId);
-            t.insert("targetHeight",m_channelTargetHeight);
-            t.insert("quality",m_channelTargetHeight>0?QStringLiteral("≈%1p").arg(m_channelTargetHeight):QStringLiteral("Максимум"));
-            t.insert("videoId",QString());t.insert("audioId",QString());
-            t.insert("state",QStringLiteral("В очереди"));t.insert("progress",0.0);
-            t.insert("speed",QString());t.insert("eta",QString());t.insert("error",QString());
-            pending.append(t);
-        }
-        const int added=pending.size();
-        if (!appendTasks(pending)) {setChannelStatus(m_error);return;}
-        setChannelStatus(QCoreApplication::translate("UI","%1: добавлено %2 видео в %3%4")
-            .arg(plan.channelName).arg(added).arg(folder)
-            .arg(duplicates+plan.skipped>0?QCoreApplication::translate("UI"," · пропущено %1").arg(duplicates+plan.skipped):QString()));
-
+        m_channelOutput.clear();
+        if (!doc.isObject()) {finishChannelScan(QCoreApplication::translate("UI","yt-dlp вернул некорректный список видео."));return;}
+        const auto path=QUrl(m_channel.arguments().last()).path();
+        m_channelPlan=ChannelPlan::build(doc.object(),path=="/playlist" || path.startsWith("/playlist/"));
+        if (!m_channelPlan.error.isEmpty()) {finishChannelScan(m_channelPlan.error);return;}
+        m_channelFolder=QDir::cleanPath(QDir(m_channelFolder).filePath(m_channelPlan.folderName));
+        checkChannelDetails();
     });
     connect(&m_channel,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
-        if (e==QProcess::FailedToStart) {
-            m_channelTimeout.stop();m_channelScanning=false;emit channelChanged();
-            setChannelStatus(QCoreApplication::translate("UI","Не удалось запустить yt-dlp: ")+m_channel.errorString());
-        }
+        if (e==QProcess::FailedToStart)
+            finishChannelScan(QCoreApplication::translate("UI","Не удалось запустить yt-dlp: ")+m_channel.errorString());
     });
 
     m_downloadTimeout.setSingleShot(true);
@@ -547,12 +521,29 @@ void MediaBackend::analyze(const QString &url) {
     m_analysis.start();m_analysisTimeout.start();
 }
 
-void MediaBackend::scanChannel(const QString &url,int targetHeight) {
+void MediaBackend::scanChannel(const QString &url,int targetHeight,const QString &fromDate,
+                               const QString &toDate,const QStringList &kinds,bool estimateSize) {
     if (m_channelScanning || m_channel.state()!=QProcess::NotRunning) return;
+    m_preview.load();
     const QString channelUrl=ChannelPlan::normalizedUrl(url);
-    if (channelUrl.isEmpty()) {setChannelStatus(QCoreApplication::translate("UI","Введите ссылку на канал, а не на отдельное видео."));return;}
+    if (channelUrl.isEmpty()) {setChannelStatus(QCoreApplication::translate("UI","Введите ссылку на канал или плейлист."));return;}
     static const QSet<int> heights{0,360,480,720,1080,1440,2160};
     if (!heights.contains(targetHeight)) {setChannelStatus(QCoreApplication::translate("UI","Выберите качество из списка."));return;}
+    m_filter={QDate::fromString(fromDate.trimmed(),"dd.MM.yyyy"),
+              QDate::fromString(toDate.trimmed(),"dd.MM.yyyy"),kinds,estimateSize};
+    if (!kinds.contains("video") && !kinds.contains("short") && !kinds.contains("stream")) {
+        setChannelStatus(QCoreApplication::translate("UI","Выберите хотя бы один тип видео."));return;
+    }
+    if ((!fromDate.trimmed().isEmpty() && !m_filter.from.isValid()) ||
+        (!toDate.trimmed().isEmpty() && !m_filter.to.isValid())) {
+        setChannelStatus(QCoreApplication::translate("UI","Введите дату в формате ДД.ММ.ГГГГ."));return;
+    }
+    if (m_filter.from>QDate::currentDate() || m_filter.to>QDate::currentDate()) {
+        setChannelStatus(QCoreApplication::translate("UI","Дата не может быть позже сегодняшней."));return;
+    }
+    if (m_filter.to.isValid() && m_filter.from>m_filter.to) {
+        setChannelStatus(QCoreApplication::translate("UI","Начальная дата позже конечной."));return;
+    }
     if (!QFileInfo(m_folder).isDir() || !QFileInfo(m_folder).isWritable()) {
         setChannelStatus(QCoreApplication::translate("UI","Папка сохранения недоступна для записи."));return;
     }
@@ -562,15 +553,146 @@ void MediaBackend::scanChannel(const QString &url,int targetHeight) {
     m_channelTargetHeight=targetHeight;
     m_channelCancelled=false;
     m_channelOutput.clear();m_channelError.clear();
-    m_channelScanning=true;setChannelStatus(QCoreApplication::translate("UI","Получаем список видео канала…"));
+    m_channelScanning=true;setChannelStatus(QCoreApplication::translate("UI","Получаем список видео…"));
     m_channel.setProgram(tool);
     m_channel.setArguments(ytRuntimeArguments()+QStringList{"--ignore-config","--flat-playlist","--dump-single-json",
                             "--no-download","--yes-playlist",channelUrl});
-    m_channel.start();m_channelTimeout.start();
+    m_channelTimeout.start();
+    m_channel.start();
+}
+
+void MediaBackend::finishChannelScan(QString message) {
+    m_channelTimeout.stop();
+    m_channelOutput.clear();
+    m_channelPlan={};
+    m_pendingDetails.clear();
+    m_detailCount=0;
+    m_channelScanning=false;
+    setChannelStatus(message);
+}
+
+QStringList MediaBackend::channelFormatArguments(int height) const {
+    const auto ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
+    QStringList args{"--format",ffmpeg.isEmpty()?"b":"bv+ba/b","--format-sort",ChannelPlan::sortForHeight(height)};
+    if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
+    return args;
+}
+
+void MediaBackend::checkChannelDetails() {
+    // Discard known mismatches and duplicates before requesting individual metadata.
+    m_channelPlan.filter(m_filter,false);
+    const auto existing=existingChannelUrls(m_tasks,m_channelFolder);
+    m_channelPlan.skipped+=m_channelPlan.videos.removeIf([&](const QVariant &entry) {
+        return existing.contains(ChannelPlan::videoKey(entry.toMap().value("url").toString()));
+    });
+    if (!m_filter.needsDate() && !m_filter.estimateSize) {showChannelPreview();return;}
+    QByteArray input;
+    for (int i=0;i<m_channelPlan.videos.size();++i) {
+        const auto item=m_channelPlan.videos.at(i).toMap();
+        if (!m_filter.estimateSize && item.contains("published")) continue;
+        const auto url=item.value("url").toString();
+        m_pendingDetails.insert(ChannelPlan::videoKey(url),i);
+        input+=QUrl(url).toEncoded()+'\n';
+    }
+    m_detailCount=m_pendingDetails.size();
+    if (!m_detailCount) {showChannelPreview();return;}
+    m_channelError.clear();
+    auto args=ytRuntimeArguments();
+    if (m_filter.estimateSize) args << channelFormatArguments(m_channelTargetHeight);
+    m_channel.setArguments(args+QStringList{"--ignore-config","--simulate","--no-playlist","--ignore-errors",
+        "--print","%(.{original_url,webpage_url,upload_date,release_date,timestamp,release_timestamp,live_status,availability,duration,filesize,filesize_approx,tbr})j",
+        "--batch-file","-"});
+    setChannelStatus(QCoreApplication::translate("UI","Проверяем видео… %1 из %2").arg(0).arg(m_detailCount));
+    m_channelTimeout.start();
+    m_channel.start();
+    m_channel.write(input);
+    m_channel.closeWriteChannel();
+}
+
+void MediaBackend::readChannelOutput() {
+    m_channelOutput+=m_channel.readAllStandardOutput();
+    if (m_channelOutput.size()>128*1024*1024) {
+        m_channelError=QCoreApplication::translate("UI","Список видео слишком велик для обработки.");
+        m_channel.kill();
+        return;
+    }
+    if (!m_detailCount) return;
+    m_channelTimeout.start();
+    const auto previous=m_pendingDetails.size();
+    while (!m_channelOutput.isEmpty()) {
+        auto end=m_channelOutput.indexOf('\n');
+        if (end<0 && m_channel.state()!=QProcess::NotRunning) break;
+        if (end<0) end=m_channelOutput.size();
+        const auto video=QJsonDocument::fromJson(m_channelOutput.left(end)).object();
+        m_channelOutput.remove(0,end+1);
+        auto url=video.value("original_url").toString();
+        if (url.isEmpty()) url=video.value("webpage_url").toString();
+        // A failed probe can leave a gap in the output. Never match by position.
+        const auto it=m_pendingDetails.find(ChannelPlan::videoKey(url));
+        if (it==m_pendingDetails.end()) continue;
+        auto &entry=m_channelPlan.videos[it.value()];
+        auto item=entry.toMap();
+        ChannelPlan::applyDetails(item,video,m_filter.estimateSize);
+        entry=item;
+        m_pendingDetails.erase(it);
+    }
+    if (previous!=m_pendingDetails.size())
+        setChannelStatus(QCoreApplication::translate("UI","Проверяем видео… %1 из %2")
+            .arg(m_detailCount-m_pendingDetails.size()).arg(m_detailCount));
+}
+
+void MediaBackend::showChannelPreview() {
+    auto &plan=m_channelPlan;
+    plan.filter(m_filter,true);
+    QStringList status;
+    if (plan.videos.isEmpty()) status << QCoreApplication::translate("UI","Нет новых видео по выбранным условиям.");
+    if (plan.skipped) status << QCoreApplication::translate("UI","Пропущено %1").arg(plan.skipped);
+    if (plan.undated) status << QCoreApplication::translate("UI","Без даты %1").arg(plan.undated);
+    if (!plan.videos.isEmpty()) m_preview.load(std::move(plan),m_channelFolder);
+    finishChannelScan(status.join(" · "));
+}
+
+void MediaBackend::enqueueChannel() {
+    if (m_channelScanning || !m_preview.selectedCount()) return;
+    const auto &plan=m_preview.plan();
+    const auto folder=m_preview.folder();
+    if (!QDir().mkpath(folder) || !QFileInfo(folder).isWritable()) {
+        setChannelStatus(QCoreApplication::translate("UI","Не удалось создать папку: ")+folder);return;
+    }
+    // The queue can change while dates are being checked.
+    const auto existing=existingChannelUrls(m_tasks,folder);
+    QVariantList pending;
+    int duplicates=0;
+    for (int i=0;i<plan.videos.size();++i) {
+        if (!m_preview.chosen(i)) continue;
+        QVariantMap t=plan.videos.at(i).toMap();
+        if (existing.contains(ChannelPlan::videoKey(t.value("url").toString()))) {++duplicates;continue;}
+        t.insert("id",QUuid::createUuid().toString(QUuid::WithoutBraces));
+        t.insert("folder",folder);
+        t.insert("channel",plan.channelName);
+        t.insert("channelId",plan.channelId);
+        t.insert("targetHeight",m_channelTargetHeight);
+        t.insert("quality",m_channelTargetHeight>0?QStringLiteral("≈%1p").arg(m_channelTargetHeight):QStringLiteral("Максимум"));
+        t.insert("videoId",QString());t.insert("audioId",QString());
+        t.insert("state",QStringLiteral("В очереди"));t.insert("progress",0.0);
+        t.insert("speed",QString());t.insert("eta",QString());t.insert("error",QString());
+        pending.append(t);
+    }
+    const int added=pending.size();
+    if (!appendTasks(pending)) {setChannelStatus(m_error);return;}
+    const auto message=QCoreApplication::translate("UI","%1: добавлено %2 видео в %3%4")
+        .arg(plan.channelName).arg(added).arg(folder)
+        .arg(duplicates ? QCoreApplication::translate("UI"," · пропущено %1").arg(duplicates) : QString());
+    m_preview.load();
+    setChannelStatus(message);
 }
 
 void MediaBackend::cancelChannel() {
-    if (!m_channelScanning) return;
+    if (!m_channelScanning) {
+        m_preview.load();
+        setChannelStatus({});
+        return;
+    }
     m_channelCancelled=true;
     m_channel.kill();
 }
@@ -844,11 +966,8 @@ void MediaBackend::startNext() {
                 args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
             }
         } else if (t.contains("targetHeight")) {
-            const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
-            args << "--ignore-config" << "--format" << (ffmpeg.isEmpty()?"b":"bv+ba/b")
-                 << "--format-sort" << ChannelPlan::sortForHeight(t.value("targetHeight").toInt())
+            args << "--ignore-config" << channelFormatArguments(t.value("targetHeight").toInt())
                  << "--print" << "before_dl:KD_SELECTED:%(resolution)s|%(ext)s|%(fps)s";
-            if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
         } else {
             const QString ffmpeg=executable(m_ffmpeg,Platform::executableName("ffmpeg"));
             args << "--format" << (ffmpeg.isEmpty()?"b":"bv*+ba/b");

@@ -1,6 +1,6 @@
 # Code signing policy
 
-**0.6.0** · Статус подписи Windows указан в описании выпуска. Приложения macOS имеют локальную подпись ad hoc без Developer ID и нотариализации Apple. See release notes for Windows signing status. Both Mac apps are ad hoc signed without Developer ID or notarization.
+**[0.7.0](https://github.com/lukinism/Kadruno/releases/tag/v0.7.0)** · Статус подписи Windows указан в описании выпуска. Приложения macOS имеют локальную подпись ad hoc без Developer ID и нотариализации Apple. See release notes for Windows signing status. Both Mac apps are ad hoc signed without Developer ID or notarization.
 
 ## Roles and controls
 

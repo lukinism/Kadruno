@@ -1,35 +1,35 @@
 [
   {
-    "icon": "layers",
+    "icon": "list-video",
     "ru": {
-      "title": "Kadruno для Mac",
-      "text": "Выберите сборку для Apple Silicon или Intel. Окном управляют стандартные кнопки macOS."
+      "title": "Каналы и плейлисты",
+      "text": "Вставьте ссылку и нажмите «Канал или плейлист». Задайте качество и откройте список видео перед загрузкой."
     },
     "en": {
-      "title": "Kadruno for Mac",
-      "text": "Choose Apple Silicon or Intel. Use the standard macOS window controls."
+      "title": "Channels and playlists",
+      "text": "Paste a URL and click “Channel or playlist”. Choose your quality and preview the list before downloading."
     }
   },
   {
-    "icon": "download",
+    "icon": "layers",
     "ru": {
-      "title": "Установка инструментов",
-      "text": "На Mac можно скачать yt-dlp и FFmpeg с ffprobe при первом запуске или использовать Homebrew."
+      "title": "Период и тип видео",
+      "text": "Укажите одну дату или обе границы периода. Выбирайте обычные видео, Shorts и записи трансляций по отдельности."
     },
     "en": {
-      "title": "Tool setup",
-      "text": "On Mac, download yt-dlp and FFmpeg with ffprobe on first launch or use Homebrew."
+      "title": "Dates and video types",
+      "text": "Set a start date, an end date or both. Choose regular videos, Shorts and archived streams separately."
     }
   },
   {
     "icon": "check",
     "ru": {
-      "title": "Поддержка JavaScript",
-      "text": "Для YouTube в приложение на Mac включён Deno. В Windows Kadruno ищет установленный Deno или Node.js."
+      "title": "Выбор роликов и оценка размера",
+      "text": "Отметьте нужные ролики. Если включить оценку размера, сумма для выбранных видео обновится при каждом изменении."
     },
     "en": {
-      "title": "JavaScript support",
-      "text": "The Mac app includes Deno for YouTube. On Windows, Kadruno looks for an installed Deno or Node.js runtime."
+      "title": "Selection and size estimates",
+      "text": "Select the videos you want. Enable size estimates to see the total change as you adjust your selection."
     }
   }
 ]

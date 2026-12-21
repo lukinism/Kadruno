@@ -19,6 +19,5 @@ public:
     static Selection select(const QJsonObject &info, const QString &videoId,
                             const QString &audioId);
     static QString describeDuration(int seconds);
-private:
     static qint64 estimatedBytes(const QJsonObject &format, double duration);
 };

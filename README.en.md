@@ -6,13 +6,19 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong>Download Kadruno 0.6.0</strong><br>
-  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip">Windows x64 · ZIP</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> · <a href="https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-macos-x86_64.dmg">Mac Intel · DMG</a>
+  <strong>Download Kadruno 0.7.0</strong><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-win-x64.zip">Windows x64 · ZIP</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-macos-x86_64.dmg">Mac Intel · DMG</a><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.7.0">Release notes</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/SHA256SUMS.txt">SHA-256 checksums</a>
 </p>
 
 **Kadruno** is a Windows and macOS app for saving videos with or without sound and downloading individual audio tracks. Choose the resolution, frame rate, language, codec and bitrate. Kadruno uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download individual files and entire channels and [FFmpeg](https://ffmpeg.org/) to process video and audio.
 
-[Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [Release guide](docs/RELEASING.md)
+## What’s new in 0.7.0
+
+On Windows and macOS, you can now [download videos from a channel or playlist](#channels-and-playlists) starting on a specific date or within a date range. Preview the list, filter regular videos, Shorts and archived streams, select individual videos and estimate the total download size.
 
 **Windows**
 
@@ -29,21 +35,17 @@
 
 [Light theme](docs/screenshots/light-en.png) · [Dark theme](docs/screenshots/dark-en.png)
 
-## What’s new in 0.6.0
+## Installation
 
-Kadruno now runs on Windows 10/11 x64 and macOS 14+. The Mac app includes native window controls, Deno for YouTube and Homebrew detection. Windows detects installed Deno or Node.js.
+- **Windows 10/11 x64.** Extract the entire ZIP into a new folder and run `Kadruno.exe`. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it. The ZIP includes the Visual C++ runtime. Kadruno detects installed Deno or Node.js for YouTube.
+- **macOS 14 or later.** Check Apple menu → About This Mac. Choose Apple Silicon for an Apple M-series chip or Intel for an Intel processor. Open the DMG and drag Kadruno to Applications. Both builds include Deno. They are ad hoc signed without Developer ID or Apple notarization, so macOS may block launch.
 
-[Release notes and SHA-256](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0)
-
-**On Mac**, open the DMG for your processor and drag Kadruno to Applications. The app is ad hoc signed without Developer ID or Apple notarization. macOS may block launch.
+[Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [Release guide](docs/RELEASING.md)
 
 ## Getting started
 
-1. [Download the Windows build](https://github.com/lukinism/Kadruno/releases/download/v0.6.0/Kadruno-0.6.0-win-x64.zip), extract the entire ZIP and run `Kadruno.exe`. The executable is at the top level. Keep `qt.conf` and the `bin`, `plugins`, `qml` and `translations` folders beside it.
-2. Click **Update** in the [first launch prompt](docs/screenshots/setup-en.png) to install missing tools. If you already have them, click **Later** and set their paths in Settings. Keep `ffprobe.exe` next to `ffmpeg.exe`.
-3. Paste a URL and click **Analyze**. To keep both video and audio, leave both mode checkboxes unchecked. Choose your settings and folder, then click **Download**.
-
-The ZIP includes the Visual C++ runtime. The [release notes](https://github.com/lukinism/Kadruno/releases/tag/v0.6.0) include its SHA-256 checksum.
+1. Click **Update** in the [first launch prompt](docs/screenshots/setup-en.png) to install yt-dlp and FFmpeg with ffprobe. If you already have them, click **Later** and set their paths in Settings if needed. Keep ffmpeg and ffprobe in the same folder.
+2. For a single video, paste a URL and click **Analyze**. To keep both video and audio, leave both mode checkboxes unchecked. Choose your settings and folder, then click **Download**.
 
 ## How to save video without sound
 
@@ -53,17 +55,25 @@ For a single URL, enable **Video only**, select the quality and click **Download
 
 ## How to save audio only
 
-For a single link, enable **Audio only**, choose the track, codec and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe. Channel downloads and TXT imports are unchanged.
+For a single link, enable **Audio only**, choose the track, codec and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe.
 
 ![Audio only with track and bitrate selection](docs/screenshots/audio-en.png)
 
 > Kadruno does not automatically convert audio to MP3. Only download content you have permission to save.
 
+## Channels and playlists
+
+1. Choose a destination, paste the URL and click **Channel or playlist**. For a video URL with a `list` parameter, this button opens the playlist. **Analyze** opens the single video.
+2. Choose a quality and video types. To download everything since March 1, 2024, enter `01.03.2024` under **From date** and leave **To date** blank. For March alone, also enter `31.03.2024` under **To date**. Both dates are inclusive. Leave both blank to include all dates.
+3. Optionally enable **Estimate download size**. Click **Preview videos**. Checking dates and sizes can take time.
+4. Uncheck individual videos or click **Deselect all** and pick the ones you want. Click **Download** to queue the selected videos. Kadruno saves them in a subfolder named after the channel or playlist.
+
+Kadruno skips ongoing and scheduled live streams and duplicate links in the same folder. It identifies video types from source metadata and tab URLs. Unmarked Shorts or archived streams may appear as regular videos. A date filter excludes videos with unknown dates. The summary counts missing size estimates separately from the total.
+
 ## Managing downloads
 
 | Task | Instructions |
 | --- | --- |
-| Download a channel | Paste a channel URL, click **Download channel** and choose a target resolution. Kadruno creates a channel folder and skips ongoing and scheduled live streams. |
 | Import a list | Click **Import TXT**. Use a UTF-8 text file with one URL per line. Each import accepts up to 500 URLs. |
 | Pause downloads | Use a task’s context menu or click **Pause all**. Resuming a partial file depends on the source and yt-dlp. |
 | Clear history | **Clear history** clears completed, cancelled and failed entries. A separate checkbox includes paused tasks. |
@@ -81,6 +91,8 @@ Downloads run one at a time. Kadruno stores the queue and history locally in SQL
 - **Upgrading from MediaFlow.** Close the previous app. Kadruno opens the existing queue and settings if it has no profile of its own yet. Keep the existing tool directories in place.
 
 ## Building from source
+
+For macOS, see [Build and package for Mac](docs/MACOS.md). The commands below are for Windows.
 
 Install Git, CMake 3.24+, Visual Studio 2022 with **Desktop development with C++**, and Qt 6.8+ for MSVC 2022 x64. Include Qt Quick, Quick Controls 2, Widgets, Network, SQL with the SQLite plugin, Qt Test and Qt Linguist Tools. WebP thumbnails require Qt Image Formats.
 
@@ -112,7 +124,3 @@ After installing to `dist` and before creating the ZIP and SHA-256 checksum, pub
 Kadruno’s code is available under the [MIT License](LICENSE). [Qt](https://www.qt.io/licensing), [yt-dlp](https://github.com/yt-dlp/yt-dlp#license) and [FFmpeg](https://ffmpeg.org/legal.html) have their own licensing terms.
 
 Interface icons come from [Lucide](https://lucide.dev/icons/). See the [Lucide and Feather licenses](packaging/licenses/Lucide.txt).
-
-## macOS
-
-[Build and package for Mac](docs/MACOS.md)
