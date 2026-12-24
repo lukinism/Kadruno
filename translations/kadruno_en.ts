@@ -360,10 +360,6 @@
         <translation>Choose folder</translation>
     </message>
     <message>
-        <source>Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.</source>
-        <translation>The output container depends on the selected video and audio streams.</translation>
-    </message>
-    <message>
         <source>Очередь загрузок</source>
         <translation>Download queue</translation>
     </message>
@@ -680,10 +676,6 @@
         <translation> · skipped %1</translation>
     </message>
     <message>
-        <source>Нет ответа от yt-dlp в течение трёх минут.</source>
-        <translation>No response from yt-dlp for three minutes.</translation>
-    </message>
-    <message>
         <source>Установленный FFmpeg и ffprobe не найдены.</source>
         <translation>Could not find FFmpeg and ffprobe.</translation>
     </message>
@@ -978,6 +970,170 @@
     <message>
         <source>Понятно</source>
         <translation>Got it</translation>
+    </message>
+    <message>
+        <source>Субтитры</source>
+        <translation>Subtitles</translation>
+    </message>
+    <message>
+        <source>Обложка</source>
+        <translation>Cover</translation>
+    </message>
+    <message>
+        <source>Обработка</source>
+        <translation>Processing</translation>
+    </message>
+    <message>
+        <source>Подготовка фрагмента…</source>
+        <translation>Preparing clip…</translation>
+    </message>
+    <message>
+        <source>Фрагмент %1</source>
+        <translation>Clip %1</translation>
+    </message>
+    <message>
+        <source>Параметры загрузки</source>
+        <translation>Download options</translation>
+    </message>
+    <message>
+        <source>Конвертация, субтитры, обложка и фрагмент</source>
+        <translation>Conversion, subtitles, cover and clip</translation>
+    </message>
+    <message>
+        <source>Итоговый контейнер зависит от совместимости видео и аудио. Другой формат можно выбрать в параметрах загрузки.</source>
+        <translation>The output container depends on the selected streams. Choose another format in Download options.</translation>
+    </message>
+    <message>
+        <source>Для этих параметров установите FFmpeg и ffprobe в настройках.</source>
+        <translation>Install FFmpeg and ffprobe in Settings to use these options.</translation>
+    </message>
+    <message>
+        <source>Сбросить</source>
+        <translation>Reset</translation>
+    </message>
+    <message>
+        <source>Формат аудио</source>
+        <translation>Audio format</translation>
+    </message>
+    <message>
+        <source>Формат видео</source>
+        <translation>Video format</translation>
+    </message>
+    <message>
+        <source>Исходный формат</source>
+        <translation>Original format</translation>
+    </message>
+    <message>
+        <source>Битрейт MP3</source>
+        <translation>MP3 bitrate</translation>
+    </message>
+    <message>
+        <source>Не скачивать</source>
+        <translation>Do not download</translation>
+    </message>
+    <message>
+        <source>Субтитров нет</source>
+        <translation>No subtitles available</translation>
+    </message>
+    <message>
+        <source> · авто</source>
+        <translation> · auto</translation>
+    </message>
+    <message>
+        <source>Обложки нет</source>
+        <translation>No cover available</translation>
+    </message>
+    <message>
+        <source>Скачать фрагмент</source>
+        <translation>Download a clip</translation>
+    </message>
+    <message>
+        <source>Нужна запись с известной длительностью</source>
+        <translation>A recording with a known duration is required</translation>
+    </message>
+    <message>
+        <source>Длительность %1</source>
+        <translation>Duration %1</translation>
+    </message>
+    <message>
+        <source>Начало</source>
+        <translation>Start</translation>
+    </message>
+    <message>
+        <source>Конец</source>
+        <translation>End</translation>
+    </message>
+    <message>
+        <source>Субтитры сохранятся для всей записи с исходными отметками времени.</source>
+        <translation>Subtitles cover the entire recording and keep the original timestamps.</translation>
+    </message>
+    <message>
+        <source>Задайте начало и конец в секундах, ММ:СС или ЧЧ:ММ:СС.</source>
+        <translation>Enter the start and end in seconds, MM:SS or HH:MM:SS.</translation>
+    </message>
+    <message>
+        <source>При конвертации FFmpeg обработает выбранную аудиодорожку.</source>
+        <translation>FFmpeg will convert the selected audio track.</translation>
+    </message>
+    <message>
+        <source>Для MP3 и других аудиоформатов выберите «Только аудио» в главном окне.</source>
+        <translation>For MP3 and other audio formats, select “Audio only” in the main window.</translation>
+    </message>
+    <message>
+        <source>Только субтитры и обложка</source>
+        <translation>Subtitles and cover only</translation>
+    </message>
+    <message>
+        <source>Только субтитры</source>
+        <translation>Subtitles only</translation>
+    </message>
+    <message>
+        <source>Только обложка</source>
+        <translation>Cover only</translation>
+    </message>
+    <message>
+        <source>Применить</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Для фрагмента нужна запись с известной длительностью.</source>
+        <translation>Clips require a recording with a known duration.</translation>
+    </message>
+    <message>
+        <source>Введите время в секундах, ММ:СС или ЧЧ:ММ:СС.</source>
+        <translation>Enter a time in seconds, MM:SS or HH:MM:SS.</translation>
+    </message>
+    <message>
+        <source>Конец фрагмента должен быть позже начала.</source>
+        <translation>The clip must end after it starts.</translation>
+    </message>
+    <message>
+        <source>Фрагмент выходит за пределы записи.</source>
+        <translation>The clip extends beyond the recording.</translation>
+    </message>
+    <message>
+        <source>Проверьте параметры сохранения.</source>
+        <translation>Check the download options.</translation>
+    </message>
+    <message>
+        <source>Обложка недоступна для этой ссылки.</source>
+        <translation>No cover is available for this link.</translation>
+    </message>
+    <message>
+        <source>Выбранные субтитры недоступны. Повторите анализ ссылки.</source>
+        <translation>The selected subtitles are unavailable. Analyze the link again.</translation>
+    </message>
+    <message>
+        <source>Превышено время ожидания yt-dlp или FFmpeg.</source>
+        <translation>yt-dlp or FFmpeg timed out.</translation>
+    </message>
+    <message>
+        <source>Не удалось сохранить субтитры.</source>
+        <translation>Could not save subtitles.</translation>
+    </message>
+    <message>
+        <source>Не удалось сохранить обложку.</source>
+        <translation>Could not save the cover.</translation>
     </message>
 </context>
 </TS>

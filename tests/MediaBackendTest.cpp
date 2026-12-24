@@ -1,4 +1,5 @@
 #include "Platform.hpp"
+#include "ExportPlan.hpp"
 #include "MediaBackend.hpp"
 #include "ToolInstaller.hpp"
 #include <QtTest>
@@ -11,14 +12,29 @@
 #include <QQuickItem>
 #include <QFontDatabase>
 #include <QSqlQuery>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 class MediaBackendTest : public QObject {
     Q_OBJECT
     QTemporaryDir temp;
     QString dbPath;
     QUrl openedUrl;
+    bool installTestTools(MediaBackend &backend) {
+        for (const auto name:{"ffmpeg","ffprobe"}) {
+            QFile file(temp.filePath(Platform::executableName(name)));
+            if (!file.open(QIODevice::WriteOnly)) return false;
+            file.close();
+#ifndef Q_OS_WIN
+            if (!file.setPermissions(file.permissions()|QFile::ExeOwner)) return false;
+#endif
+        }
+        backend.setFfmpegPath(temp.filePath(Platform::executableName("ffmpeg")));
+        return !backend.resolvedFFmpegPath().isEmpty();
+    }
     // A ListView can report a non-zero count before its popup and delegates
     // have been laid out. Only map mouse coordinates after a rendered frame.
     static bool waitForFrame(QQuickWindow *window) {
@@ -38,7 +54,7 @@ private slots:
         dbPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     void init() {
-        QCoreApplication::setApplicationVersion("0.7.0");
+        QCoreApplication::setApplicationVersion("0.8.0");
         QSettings settings;
         settings.setValue(MediaBackend::changelogKey(),true);
         settings.setValue("language","ru");
@@ -105,7 +121,7 @@ private slots:
             QTRY_VERIFY(!notes->property("visible").toBool());
             if (!first) {
                 QVERIFY(popup->property("visible").toBool());
-                QCoreApplication::setApplicationVersion("0.7.1");
+                QCoreApplication::setApplicationVersion("0.8.1");
                 QVERIFY(backend.changelogPending());
             }
         }
@@ -181,6 +197,28 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(findFill() && findFill()->parentItem()->width()>0,2000);
             auto fill=findFill();
             QCOMPARE(fill->width(),fill->parentItem()->width()*percent/100);
+        }
+        backend.m_queuePaused=false;
+        emit backend.queuePausedChanged();
+        auto footer=qmlContext(window)->objectForName("footerStatus");
+        QVERIFY(footer);
+        backend.updateTask(0,{{"state","Загрузка"},{"progress",0.0},{"duration","00:15:59"},
+            {"exportOptions",QVariantMap{{"clip",true},{"from","00:15:19"},{"to","00:31:18"}}}});
+        QTRY_VERIFY(findFill() && !findFill()->isVisible());
+        QVERIFY(footer->property("text").toString().contains(QStringLiteral("Подготовка")));
+        backend.updateTask(0,{{"progress",50.0},{"clipElapsed","00:07:59"},{"clipBytes",54525996}});
+        QTRY_VERIFY(findFill() && findFill()->isVisible() && findFill()->width()>0);
+        QCOMPARE(findFill()->width(),findFill()->parentItem()->width()/2);
+        QVERIFY(footer->property("text").toString().contains("50%"));
+        QVERIFY(footer->property("text").toString().contains("00:07:59 / 00:15:59"));
+        const auto snapshots=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!snapshots.isEmpty()) {
+            backend.m_folder="D:/Downloads";
+            emit backend.settingsChanged();
+            backend.updateTask(0,{{"title",QStringLiteral("Тестовая запись")},{"quality","480p"},{"ext","MP4"},{"fps",30}});
+            window->resize(1070,828);
+            QVERIFY(waitForFrame(window));
+            QVERIFY(window->grabWindow().save(snapshots+"/clip-progress.png"));
         }
     }
     void windowResize() {
@@ -1026,6 +1064,295 @@ private slots:
         QVERIFY(args.contains("--extract-audio"));
         QVERIFY(args.contains("--ffmpeg-location"));
     }
+    void exportValidation() {
+        MediaBackend backend;
+        backend.analyze("https://example.org/export");
+        QTRY_VERIFY(!backend.analyzing());
+        QCOMPARE(backend.video().value("clipLimit").toInt(),125);
+        const auto tracks=backend.video().value("subtitles").toList();
+        QCOMPARE(tracks.size(),3);
+        QCOMPARE(tracks.first().toMap().value("value").toString(),QString("manual:en"));
+        QCOMPARE(tracks.last().toMap().value("value").toString(),QString("auto:ru"));
+        QCOMPARE(backend.clipRange("00:59","02:05").value("duration").toString(),QString("00:01:06"));
+        QCOMPARE(backend.clipRange("60","00:01:30").value("start").toInt(),60);
+        for (const auto start:{"","-5","0:60","1:3","1:00:60","4e1","125","10000000","00:00:00:00"}) {
+            QVERIFY(!backend.enqueue("av","",false,{{"clip",true},{"from",start},{"to","125"}}));
+        }
+        QVERIFY(!backend.enqueue("av","",false,{{"clip",true},{"from","12"},{"to","126"}}));
+        QVERIFY(!backend.enqueue("av","",false,{{"clip",true},{"from","12"},{"to","11"}}));
+        QVERIFY(!backend.enqueue("av","",false,{{"format","mp3"}}));
+        QVERIFY(!backend.enqueue("","a",false,{{"format","mp3"},{"rate",999}}));
+        QVERIFY(!backend.enqueue("","",false,{{"extrasOnly",true}}));
+        QVERIFY(!backend.enqueue("","",false,{{"extrasOnly",true},{"cover","--bad"}}));
+        for (const auto code:{"manual:ru","auto:.*","auto:en,ru","manual:live_chat","manual:en:ru"})
+            QVERIFY(!backend.enqueue("av","",false,{{"subtitle",code},{"subFormat","original"}}));
+        QVERIFY(backend.tasks().isEmpty());
+        QVERIFY(!ExportPlan::range("0","1",0).value("error").toString().isEmpty());
+        QVERIFY(!ExportPlan::parse({{"cover","original"}},false,0).needsFFmpeg());
+        for (const auto ext:{"mp3","opus","wav","flac","m4a"}) {
+            const auto plan=ExportPlan::parse({{"format",ext}},true,0);
+            QVERIFY(plan.error.isEmpty());
+            const auto args=plan.arguments(true,false);
+            QCOMPARE(args.value(args.indexOf("--audio-format")+1),QString(ext));
+        }
+        for (const auto ext:{"mp4","mkv","webm"}) {
+            const auto plan=ExportPlan::parse({{"format",ext}},false,0);
+            QVERIFY(plan.error.isEmpty());
+            const auto args=plan.arguments(false,true);
+            QVERIFY(args.contains("VideoRemuxer+ffmpeg_o:-an"));
+            QVERIFY(!args.contains("--remux-video"));
+            QCOMPARE(args.value(args.indexOf("--recode-video")+1),QString(ext));
+        }
+    }
+    void exportAfterRestart() {
+        {
+            MediaBackend backend;
+            QVERIFY(installTestTools(backend));
+            backend.analyze("https://example.org/export");
+            QTRY_VERIFY(!backend.analyzing());
+            QVERIFY(backend.enqueue("","a",false,{{"format","mp3"},{"rate",192},{"clip",true},{"from","0:05"},
+                {"to","1:00"},{"subtitle","auto:ru"},{"subFormat","srt"},{"cover","png"}}));
+            QVERIFY(backend.enqueue("av","",true,{{"format","webm"}}));
+        }
+        MediaBackend backend;
+        QCOMPARE(backend.tasks().size(),2);
+        const auto task=backend.tasks().first().toMap();
+        QCOMPARE(task.value("duration").toString(),QString("00:00:55"));
+        QCOMPARE(task.value("ext").toString(),QString("MP3"));
+        backend.resumeAll();
+        QTRY_COMPARE(backend.m_download.state(),QProcess::Running);
+        const auto args=backend.m_download.arguments();
+        QVERIFY(args.contains("a[vcodec=none]"));
+        QVERIFY(args.contains("--extract-audio"));
+        QCOMPARE(args.value(args.indexOf("--audio-quality")+1),QString("192K"));
+        QCOMPARE(args.value(args.indexOf("--download-sections")+1),QString("*5-60"));
+        QCOMPARE(args.value(args.indexOf("--downloader-args")+1),QString("ffmpeg:-progress pipe:1 -nostats"));
+        QVERIFY(args.value(args.indexOf("--output")+1).contains("[5-60s] [mp3-192]"));
+        QVERIFY(args.contains("--write-auto-subs") && !args.contains("--write-subs"));
+        QCOMPARE(args.value(args.indexOf("--sub-langs")+1),QString("^ru$"));
+        QCOMPARE(args.value(args.indexOf("--convert-subs")+1),QString("srt"));
+        QCOMPARE(args.value(args.indexOf("--convert-thumbnails")+1),QString("png"));
+        backend.cancel(0);
+        QTRY_COMPARE(backend.m_active,1);
+        const auto second=backend.m_download.arguments();
+        QVERIFY(second.contains("--recode-video") && second.contains("VideoRemuxer+ffmpeg_o:-an"));
+        QVERIFY(!second.contains("--download-sections"));
+        QVERIFY(!second.contains("--downloader-args"));
+        QVERIFY(!second.contains("--write-thumbnail"));
+        QVERIFY(!second.contains("--write-auto-subs"));
+    }
+    void clipProgress() {
+        MediaBackend backend;
+        QVERIFY(installTestTools(backend));
+        backend.analyze("https://example.org/export-progress");
+        QTRY_VERIFY(!backend.analyzing());
+        QVERIFY(backend.enqueue("av","",false,{{"clip",true},{"from","0:20"},{"to","1:00"}}));
+        backend.resumeAll();
+        auto task=[&backend]{return backend.tasks().first().toMap();};
+        QTRY_COMPARE(task().value("clipElapsed").toString(),QString("00:00:10"));
+        QCOMPARE(task().value("progress").toDouble(),25.0);
+        QCOMPARE(task().value("clipBytes").toLongLong(),qint64(5242880));
+        backend.readClipProgress("out_time_us=N/A");
+        backend.readClipProgress("out_time_us=-100");
+        backend.readClipProgress("out_time_us=3000000");
+        QCOMPARE(task().value("progress").toDouble(),25.0);
+        backend.readClipProgress("out_time_us=40001000");
+        QCOMPARE(task().value("progress").toDouble(),99.0);
+        QCOMPARE(task().value("clipElapsed").toString(),QString("00:00:40"));
+        backend.pauseTask(task().value("id").toString());
+        QTRY_COMPARE(backend.m_active,-1);
+        QVERIFY(!task().contains("clipElapsed"));
+        backend.resumeTask(task().value("id").toString());
+        QTRY_COMPARE(task().value("progress").toDouble(),25.0);
+    }
+    void extrasWithoutVideo() {
+        MediaBackend backend;
+        QVERIFY(installTestTools(backend));
+        backend.analyze("https://example.org/export-files");
+        QTRY_VERIFY(!backend.analyzing());
+        QVERIFY(backend.enqueue("","",false,{{"extrasOnly",true},{"subtitle","manual:en"},{"subFormat","srt"},{"cover","jpg"}}));
+        QVERIFY(backend.enqueue("","",false,{{"extrasOnly",true},{"subtitle","auto:ru"},{"subFormat","original"}}));
+        backend.resumeAll();
+        QTRY_COMPARE(backend.tasks().first().toMap().value("state").toString(),QStringLiteral("Готово"));
+        QCOMPARE(backend.historyFiles(false).size(),2);
+        QTRY_COMPARE(backend.tasks().last().toMap().value("state").toString(),QStringLiteral("Ошибка"));
+        QVERIFY(backend.tasks().last().toMap().value("error").toString().contains(QStringLiteral("субтитры")));
+    }
+    void exportDialog() {
+        MediaBackend backend;
+        QVERIFY(installTestTools(backend));
+        const QString url="https://example.org/export";
+        backend.analyze(url);
+        QTRY_VERIFY(!backend.analyzing());
+        backend.m_video["thumbnail"]=QUrl::fromLocalFile(QFINDTESTDATA("../qml/Kadruno.png")).toString();
+        ToolInstaller installer;
+        QQmlApplicationEngine engine;
+        connect(&backend,&MediaBackend::languageChanged,&engine,&QQmlEngine::retranslate);
+        engine.rootContext()->setContextProperty("backend",&backend);
+        engine.rootContext()->setContextProperty("installer",&installer);
+        engine.load(QUrl::fromLocalFile(QFINDTESTDATA("../qml/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto win=qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(win && QTest::qWaitForWindowExposed(win));
+        win->resize(760,560);
+        auto ctx=qmlContext(win);
+        auto get=[ctx](const QString &name){return ctx->objectForName(name);};
+        auto open=get("exportButton"),popup=get("exportPopup"),apply=get("applyExport");
+        auto format=get("outputFormat"),clip=get("clipToggle"),sub=get("subtitleChoice"),cover=get("coverChoice");
+        auto from=get("clipFrom"),to=get("clipTo"),extras=get("extrasButton");
+        QVERIFY(open && popup && apply && format && clip && sub && cover && from && to && extras);
+        QVERIFY(!open->property("enabled").toBool());
+        get("urlInput")->setProperty("text",url);
+        QVERIFY(QMetaObject::invokeMethod(open,"click"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QCOMPARE(sub->property("count").toInt(),4);
+        QCOMPARE(to->property("text").toString(),QString("00:02:05"));
+        format->setProperty("currentIndex",2);
+        sub->setProperty("currentIndex",1);
+        cover->setProperty("currentIndex",2);
+        clip->setProperty("checked",true);
+        from->setProperty("text","01:05");
+        to->setProperty("text","01:00");
+        QVERIFY(!apply->property("enabled").toBool());
+        to->setProperty("text","01:40");
+        QVERIFY(apply->property("enabled").toBool());
+        QVERIFY(waitForFrame(win));
+        auto slider=qobject_cast<QQuickItem *>(get("clipSlider"));
+        QVERIFY(slider && slider->isEnabled());
+        const auto pos=slider->mapToScene(QPointF(slider->width()/4,slider->height()/2)).toPoint();
+        QTest::mouseClick(win,Qt::LeftButton,Qt::NoModifier,pos);
+        QTRY_VERIFY(from->property("text").toString()!="01:05");
+        from->setProperty("text","01:05");
+        QVERIFY(waitForFrame(win));
+        const auto previews=qEnvironmentVariable("KADRUNO_PREVIEW_DIR");
+        if (!previews.isEmpty()) QVERIFY(win->grabWindow().save(previews+"/export.png"));
+        QVERIFY(QMetaObject::invokeMethod(apply,"click"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(get("downloadButton"),"click"));
+        QCOMPARE(backend.tasks().size(),1);
+        auto task=backend.tasks().first().toMap();
+        QCOMPARE(task.value("ext").toString(),QString("MKV"));
+        QCOMPARE(task.value("duration").toString(),QString("00:00:35"));
+        QCOMPARE(task.value("exportOptions").toMap().value("subtitle").toString(),QString("manual:en"));
+        QVERIFY(QMetaObject::invokeMethod(get("audioOnlyToggle"),"click"));
+        backend.setLanguage("en");
+        backend.setDarkTheme(false);
+        QVERIFY(QMetaObject::invokeMethod(open,"click"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QCOMPARE(format->property("currentIndex").toInt(),0);
+        format->setProperty("currentIndex",1);
+        QCOMPARE(format->property("currentValue").toString(),QString("mp3"));
+        QVERIFY(waitForFrame(win));
+        if (!previews.isEmpty()) {
+            QTest::qWait(250);
+            QVERIFY(win->grabWindow().save(previews+"/export-en.png"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(extras,"click"));
+        QCOMPARE(backend.tasks().size(),2);
+        const auto options=backend.tasks().last().toMap().value("exportOptions").toMap();
+        QVERIFY(options.value("extrasOnly").toBool() && !options.value("clip").toBool());
+        QVERIFY(options.value("format").toString().isEmpty());
+        backend.analyze("https://example.org/audio");
+        QTRY_VERIFY(!backend.analyzing());
+        QVERIFY(win->property("exportOptions").value<QJSValue>().property("subtitle").isUndefined());
+    }
+
+    void localMediaExport() {
+        QSet<int> progressSeen;
+        MediaBackend backend;
+        if (qEnvironmentVariable("KADRUNO_MEDIA_TEST")!="1") QSKIP("Requires yt-dlp, ffmpeg and ffprobe on PATH");
+        const auto yt=QStandardPaths::findExecutable("yt-dlp");
+        const auto ff=QStandardPaths::findExecutable("ffmpeg");
+        QVERIFY(!yt.isEmpty() && !ff.isEmpty());
+        backend.setYtDlpPath(yt);
+        backend.setFfmpegPath(ff);
+        QVERIFY(!backend.resolvedFFmpegPath().isEmpty());
+
+        // Test the actual queue and subprocesses without depending on an external site.
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const auto input=fixture.filePath("sample.mp4");
+        QCOMPARE(QProcess::execute(ff,{"-loglevel","error","-f","lavfi","-i","testsrc2=size=320x180:rate=25",
+            "-f","lavfi","-i","anullsrc","-t","8","-c:v","mpeg4","-c:a","aac","-movflags","+faststart",input}),0);
+        QFile video(input),poster(QFINDTESTDATA("../qml/Kadruno.png"));
+        QVERIFY(video.open(QIODevice::ReadOnly) && poster.open(QIODevice::ReadOnly));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const auto url=QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        const QHash<QByteArray,QByteArray> files{
+            {"/sample.mp4",video.readAll()},{"/cover.png",poster.readAll()},
+            {"/sample.vtt","WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nTest\n\n"},
+            {"/index.html","<html><title>Local test</title><body><video controls poster='/cover.png'>"
+                           "<source src='/sample.mp4' type='video/mp4'><track kind='subtitles' srclang='en' "
+                           "src='/sample.vtt'></video></body></html>"}};
+        connect(&server,&QTcpServer::newConnection,&server,[&server,files]{
+            auto socket=server.nextPendingConnection();
+            connect(socket,&QTcpSocket::readyRead,socket,[socket,files]{
+                if (!socket->canReadLine()) return;
+                const auto path=socket->readLine().split(' ').value(1);
+                const auto payload=files.value(path);
+                const QByteArray type=path.endsWith("mp4")?"video/mp4":path.endsWith("png")?"image/png":
+                                      path.endsWith("vtt")?"text/vtt":"text/html";
+                const QByteArray status=payload.isEmpty()?"404 Not Found":"200 OK";
+                socket->write("HTTP/1.1 "+status+"\r\nConnection: close\r\nContent-Type: "+type+
+                    "\r\nContent-Length: "+QByteArray::number(payload.size())+"\r\n\r\n"+payload);
+                socket->disconnectFromHost();
+            });
+        });
+        backend.analyze(url+"index.html");
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.analyzing(),30000);
+        const auto formats=backend.m_info.value("formats").toArray();
+        QVERIFY2(!formats.isEmpty(),qPrintable(backend.error()));
+        // The generic HTML extractor does not probe the MP4 for its codecs or duration.
+        auto av=formats.first().toObject();
+        av.insert("vcodec","mpeg4");
+        av.insert("acodec","aac");
+        backend.m_info.insert("formats",QJsonArray{av});
+        backend.m_video.insert("clipLimit",8);
+        const auto id=av.value("format_id").toString();
+        QVERIFY2(backend.enqueue(id,"",false,{{"format","webm"},{"clip",true},{"from","2"},{"to","5"},
+            {"subtitle","manual:en"},{"subFormat","srt"},{"cover","jpg"}}),qPrintable(backend.error()));
+        QVERIFY(backend.enqueue("",id,false,{{"format","mp3"},{"rate",192},{"clip",true},{"from","2"},{"to","5"}}));
+        QVERIFY(backend.enqueue("","",false,{{"extrasOnly",true},{"subtitle","manual:en"},{"subFormat","vtt"},{"cover","png"}}));
+        connect(&backend,&MediaBackend::tasksChanged,&backend,[&]{
+            const auto i=backend.m_active;
+            if (i>=0 && backend.tasks().at(i).toMap().contains("clipElapsed")) progressSeen.insert(i);
+        });
+        backend.resumeAll();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.m_active<0,120000);
+        for (const auto &entry:backend.tasks()) {
+            const auto t=entry.toMap();
+            QVERIFY2(t.value("state")=="Готово",qPrintable(t.value("error").toString()));
+            QCOMPARE(t.value("progress").toDouble(),100.0);
+        }
+        QCOMPARE(progressSeen,(QSet<int>{0,1}));
+        const QDir output(backend.downloadFolder());
+        for (const auto ext:{"webm","mp3","jpg","srt","png","vtt"}) {
+            const auto paths=output.entryList({"Local test*."+QString(ext)},QDir::Files);
+            QCOMPARE(paths.size(),1);
+            if (QString(ext)!="webm" && QString(ext)!="mp3") continue;
+            QProcess probe;
+            probe.start(QStandardPaths::findExecutable("ffprobe"),{"-v","error","-show_entries","format=duration",
+                "-of","csv=p=0",output.filePath(paths.first())});
+            QVERIFY(probe.waitForFinished(15000));
+            QCOMPARE(probe.exitCode(),0);
+            QVERIFY(qAbs(probe.readAllStandardOutput().trimmed().toDouble()-3.0)<0.15);
+        }
+    }
+
+    void partialExportsDoNotHideVideos() {
+        MediaBackend backend;
+        const QString url="https://example.org/channel";
+        for (const auto key:{"extrasOnly","clip"}) {
+            auto task=backend.urlTask(key==QString("clip")?"https://example.org/short":"https://example.org/boundary");
+            task.insert("folder",temp.filePath("Example"));
+            task.insert("exportOptions",QVariantMap{{key,true}});
+            backend.m_tasks.append(task);
+        }
+        backend.scanChannel(url,720,"29.02.2024");
+        QTRY_VERIFY(!backend.channelScanning());
+        QCOMPARE(backend.channelPreview()->count(),2);
+    }
     void channelFromDate() {
         MediaBackend backend;
         const QString url="https://example.org/channel";
@@ -1341,6 +1668,14 @@ int main(int argc,char **argv) {
         if (urls!=remaining) puts(R"({"original_url":"https://example.org/short","upload_date":"20240301"})");
         return 1; // One unavailable video, other results still apply.
     }
+    if (app.arguments().contains("--dump-single-json") && app.arguments().last().startsWith("https://example.org/export")) {
+        puts(R"({"title":"Mountains at sunrise","duration":125.5,"thumbnail":"https://example.org/cover.png",
+            "subtitles":{"en":[{"name":"English","ext":"vtt"}],"live_chat":[{}],"bad.*":[{}],"empty":[]},
+            "automatic_captions":{"en":[{"name":"English","ext":"vtt"}],"ru":[{"name":"Russian","ext":"vtt"}]},
+            "formats":[{"format_id":"av","height":720,"ext":"mp4","vcodec":"avc1","acodec":"aac"},
+                       {"format_id":"a","ext":"m4a","vcodec":"none","acodec":"aac","abr":128}]})");
+        return 0;
+    }
     if (app.arguments().contains("--dump-single-json") && app.arguments().last()=="https://example.org/audio") {
         puts(R"({"formats":[{"format_id":"a","ext":"m4a","vcodec":"none","acodec":"aac","abr":128}]})");
         return 0;
@@ -1356,6 +1691,38 @@ int main(int argc,char **argv) {
             {"format_id":"surround","audio_channels":6,"ext":"m4a","vcodec":"none","acodec":"aac","abr":144,"language":"ru","format_note":"original"},
             {"format_id":"two","audio_channels":2,"height":720,"fps":30,"ext":"mp4","vcodec":"av01","acodec":"aac"}
         ]})");
+        return 0;
+    }
+    if (app.arguments().last()=="https://example.org/export-progress") {
+        if (!app.arguments().contains("ffmpeg:-progress pipe:1 -nostats")) return 1;
+        // Subtitle progress must not finish the clip. Split FFmpeg's timestamp
+        // across two writes to exercise the asynchronous line buffer.
+        puts("KD_PROGRESS:100.0%|1KiB/s|0|NA|NA");
+        puts("total_size=5242880");
+        fputs("out_time_us=1000",stdout);
+        fflush(stdout);
+        QTimer::singleShot(40,&app,[]{
+            puts("0000");
+            puts("progress=continue");
+            puts("KD_PROGRESS:100.0%|1KiB/s|0|NA|NA");
+            fflush(stdout);
+        });
+        QTimer::singleShot(15000,&app,&QCoreApplication::quit);
+        return app.exec();
+    }
+    if (app.arguments().last()=="https://example.org/export-files") {
+        const auto args=app.arguments();
+        if (!args.contains("--skip-download") || args.contains("--format")) return 1;
+        if (args.contains("^ru$")) return 0; // yt-dlp may succeed even with missing tracks.
+        const QDir output(args.value(args.indexOf("--paths")+1));
+        for (const bool cover:{false,true}) {
+            QFile file(output.filePath(cover?"cover.jpg":"captions.en.srt"));
+            if (!file.open(QIODevice::NewOnly|QIODevice::WriteOnly)) return 1;
+            file.write("fixture");
+            file.close();
+            const auto paths=QJsonDocument(QJsonArray{file.fileName()}).toJson(QJsonDocument::Compact);
+            puts(((cover?"KD_COVER:":"KD_SUB:")+paths).constData());
+        }
         return 0;
     }
     // Stand in for a running yt-dlp process without using the network.

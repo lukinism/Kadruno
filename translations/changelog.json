@@ -1,35 +1,46 @@
 [
   {
-    "icon": "list-video",
+    "icon": "file-play",
     "ru": {
-      "title": "Каналы и плейлисты",
-      "text": "Вставьте ссылку и нажмите «Канал или плейлист». Задайте качество и откройте список видео перед загрузкой."
+      "title": "Конвертация видео и аудио",
+      "text": "В «Параметрах загрузки» выберите MP4, MKV или WebM. В режиме «Только аудио» доступны MP3, M4A, Opus, WAV и FLAC."
     },
     "en": {
-      "title": "Channels and playlists",
-      "text": "Paste a URL and click “Channel or playlist”. Choose your quality and preview the list before downloading."
+      "title": "Video and audio conversion",
+      "text": "Choose MP4, MKV or WebM in Download options. In Audio only mode, choose MP3, M4A, Opus, WAV or FLAC."
+    }
+  },
+  {
+    "icon": "film",
+    "ru": {
+      "title": "Фрагмент записи",
+      "text": "Выберите начало и конец ползунками или введите время. В очереди видно, сколько секунд фрагмента уже обработано и сколько места он занимает."
+    },
+    "en": {
+      "title": "Download a clip",
+      "text": "Drag the handles or enter the start and end times. The queue shows how much of the clip has been processed and the current file size."
+    }
+  },
+  {
+    "icon": "list-video",
+    "ru": {
+      "title": "Субтитры",
+      "text": "Выберите язык и тип субтитров. Авторские и автоматические дорожки можно сохранить в исходном формате, SRT или VTT."
+    },
+    "en": {
+      "title": "Subtitles",
+      "text": "Choose a language and save manual or automatic captions in their original format, SRT or VTT."
     }
   },
   {
     "icon": "layers",
     "ru": {
-      "title": "Период и тип видео",
-      "text": "Укажите одну дату или обе границы периода. Выбирайте обычные видео, Shorts и записи трансляций по отдельности."
+      "title": "Обложки",
+      "text": "Сохраните обложку в исходном формате, JPG или PNG. Обложку и субтитры можно скачать отдельно от записи."
     },
     "en": {
-      "title": "Dates and video types",
-      "text": "Set a start date, an end date or both. Choose regular videos, Shorts and archived streams separately."
-    }
-  },
-  {
-    "icon": "check",
-    "ru": {
-      "title": "Выбор роликов и оценка размера",
-      "text": "Отметьте нужные ролики. Если включить оценку размера, сумма для выбранных видео обновится при каждом изменении."
-    },
-    "en": {
-      "title": "Selection and size estimates",
-      "text": "Select the videos you want. Enable size estimates to see the total change as you adjust your selection."
+      "title": "Covers",
+      "text": "Save the original cover or convert it to JPG or PNG. You can also download the cover and subtitles without the recording."
     }
   }
 ]

@@ -73,7 +73,9 @@ public:
     Q_INVOKABLE void enqueueChannel();
     Q_INVOKABLE void cancelChannel();
     Q_INVOKABLE bool firstToolCheck();
-    Q_INVOKABLE void enqueue(const QString &videoId,const QString &audioId,bool videoOnly=false);
+    Q_INVOKABLE QVariantMap clipRange(const QString &from,const QString &to) const;
+    Q_INVOKABLE bool enqueue(const QString &videoId,const QString &audioId,bool videoOnly=false,
+                             const QVariantMap &options=QVariantMap());
     Q_INVOKABLE void cancel(int index);
     Q_INVOKABLE void retry(int index);
     Q_INVOKABLE void pauseTask(const QString &id);
@@ -142,7 +144,10 @@ private:
     QByteArray m_analysisOutput;
     QByteArray m_channelOutput;
     QByteArray m_progressBuffer;
+    qint64 m_clipDurationUs=0,m_clipBytes=0;
+    void readClipProgress(const QString &line);
     QStringList m_reportedPaths;
+    bool m_subtitleSaved=false,m_coverSaved=false;
     qint64 m_downloadStarted=0;
     void rememberFiles();
     QString m_channelError;

@@ -1,6 +1,7 @@
 #include "Platform.hpp"
 #include "Profile.hpp"
 #include "MediaBackend.hpp"
+#include "ExportPlan.hpp"
 #include "FormatSelector.hpp"
 #include "ThumbnailSelector.hpp"
 #include "ChannelPlan.hpp"
@@ -58,6 +59,9 @@ QSet<QString> existingChannelUrls(const QVariantList &tasks,const QString &folde
     for (const auto &entry:tasks) {
         const auto task=entry.toMap();
         if (task.value("state")=="Ошибка" || task.value("state")=="Отменено") continue;
+        const auto options=task.value("exportOptions").toMap();
+        if (options.value("extrasOnly").toBool() || options.value("clip").toBool() ||
+            task.value("audioOnly").toBool() || task.value("videoOnly").toBool()) continue;
         if (QDir::cleanPath(task.value("folder").toString()).compare(folder,Qt::CaseInsensitive)==0)
             urls.insert(ChannelPlan::videoKey(task.value("url").toString()));
     }
@@ -84,7 +88,7 @@ QVariantMap fileRecord(const QString &folder,const QString &path) {
     const auto root=QDir(folder).canonicalPath();
     if (root.isEmpty() || root.startsWith("//") || root!=file.canonicalPath()) return {};
     static const QRegularExpression media(
-        R"(\.(mp4|m4v|mkv|mov|avi|webm|flv|ts|m2ts|3gp|mpg|mpeg|ogv|m4a|aac|mp3|wav|ogg|opus|flac|mka|weba)(\.part)?$)",
+        R"(\.(mp4|m4v|mkv|mov|avi|webm|flv|ts|m2ts|3gp|mpg|mpeg|ogv|m4a|aac|mp3|wav|ogg|opus|flac|mka|weba|srt|vtt|ass|ttml|jpg|jpeg|png|webp)(\.part)?$)",
         QRegularExpression::CaseInsensitiveOption);
     if (!media.match(file.fileName()).hasMatch()) return {};
     return {{"path",file.canonicalFilePath()},{"size",QString::number(file.size())},
@@ -141,9 +145,14 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
         m_info=doc.object();
         m_videos=FormatSelector::videos(m_info);
         m_audios=FormatSelector::audios(m_info);
+        const auto live=m_info.value("live_status").toString();
+        const bool recording=!m_info.value("is_live").toBool() && live!="is_live" && live!="is_upcoming";
+        const double seconds=m_info.value("duration").toDouble();
+        const int duration=seconds>0 && seconds<=9999999 ? int(seconds) : 0;
         m_video={{"sourceUrl",m_analysis.arguments().last()},{"title",m_info.value("title").toString()},
             {"uploader",m_info.value("uploader").toString()},
-            {"duration",FormatSelector::describeDuration(m_info.value("duration").toInt())},
+            {"duration",FormatSelector::describeDuration(duration)},
+            {"clipLimit",recording?duration:0},{"subtitles",ExportPlan::tracks(m_info)},
             {"extractor",m_info.value("extractor_key").toString()},
             {"thumbnail",ThumbnailSelector::best(m_info)},
             {"url",m_info.value("webpage_url").toString().isEmpty()?m_analysis.arguments().last():m_info.value("webpage_url").toString()}};
@@ -199,7 +208,7 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
     m_downloadTimeout.setSingleShot(true);
     m_downloadTimeout.setInterval(180000);
     connect(&m_downloadTimeout,&QTimer::timeout,this,[this]{
-        m_downloadError=QCoreApplication::translate("UI","Нет ответа от yt-dlp в течение трёх минут.");m_download.kill();
+        m_downloadError=QCoreApplication::translate("UI","Превышено время ожидания yt-dlp или FFmpeg.");m_download.kill();
     });
     connect(&m_download,&QProcess::readyReadStandardOutput,this,[this]{
         m_downloadTimeout.start();
@@ -210,6 +219,34 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
             if (end<0) break;
             const QString line=QString::fromUtf8(m_progressBuffer.left(end)).trimmed();
             m_progressBuffer.remove(0,end+1);
+            if (m_clipDurationUs && !line.startsWith("KD_")) {
+                if (m_active>=0 && !m_ignoreDownloadResult) readClipProgress(line);
+                continue;
+            }
+            if (m_active>=0 && (line.startsWith("KD_SUB:") || line.startsWith("KD_COVER:"))) {
+                const bool subtitle=line.startsWith("KD_SUB:");
+                const auto paths=QJsonDocument::fromJson(line.mid(subtitle?7:9).toUtf8()).array();
+                const auto task=m_tasks.at(m_active).toMap();
+                const auto opts=task.value("exportOptions").toMap();
+                const auto requested=opts.value(subtitle?"subFormat":"cover").toString();
+                const auto root=QDir(task.value("folder").toString()).canonicalPath();
+                for (const auto &entry:paths) {
+                    const QFileInfo file(entry.toString());
+                    if (requested.isEmpty() || root.isEmpty() || !file.isAbsolute() || file.isSymLink() ||
+                        file.canonicalPath()!=root || !file.isFile() || file.size()<=0) continue;
+                    if (requested!="original" && file.suffix().toLower()!=requested) continue;
+                    if (subtitle) m_subtitleSaved=true;
+                    else m_coverSaved=true;
+                    if (!m_reportedPaths.contains(file.absoluteFilePath())) m_reportedPaths.append(file.absoluteFilePath());
+                }
+                continue;
+            }
+            if (m_active>=0 && !m_ignoreDownloadResult && line.startsWith("KD_PROCESS:")) {
+                // Long encodes may produce no progress messages until FFmpeg exits.
+                m_downloadTimeout.start(2*60*60*1000);
+                updateTask(m_active,{{"processing",true},{"speed",""},{"eta",""}});
+                continue;
+            }
             if (m_active>=0 && line.startsWith("KD_FILE:")) {
                 const auto path=reportedPath(line.mid(8));
                 if (!path.isEmpty() && !m_reportedPaths.contains(path)) m_reportedPaths.append(path);
@@ -238,7 +275,8 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
                     if (!path.isEmpty() && !m_reportedPaths.contains(path)) m_reportedPaths.append(path);
                 }
             }
-            if (m_ignoreDownloadResult || parts.size()<3) continue;
+            // A subtitle may reach 100% before the first frame of the clip.
+            if (m_clipDurationUs || m_ignoreDownloadResult || parts.size()<3) continue;
             QString percent=parts.at(0); percent.remove('%'); percent=percent.trimmed();
             bool ok=false; const double value=percent.toDouble(&ok);
             QVariantMap changes{{"speed",parts.at(1).trimmed()},{"eta",parts.at(2).trimmed()}};
@@ -258,9 +296,20 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
         if (needsLogin(m_downloadError)) m_downloadError=loginMessage();
         if (m_active>=0 && m_active<m_tasks.size() && !m_ignoreDownloadResult) {
             const bool cancelled=m_tasks.at(m_active).toMap().value("state")=="Отменено";
-            if (!cancelled) updateTask(m_active,{{"state",status==QProcess::NormalExit && code==0?"Готово":"Ошибка"},
-                {"progress",status==QProcess::NormalExit && code==0?100.0:m_tasks.at(m_active).toMap().value("progress")},
-                {"error",status==QProcess::NormalExit && code==0?QString():m_downloadError.right(500)}});
+            const auto opts=m_tasks.at(m_active).toMap().value("exportOptions").toMap();
+            bool success=status==QProcess::NormalExit && code==0;
+            if (success) {
+                QStringList missing;
+                if (!opts.value("subtitle").toString().isEmpty() && !m_subtitleSaved)
+                    missing << QCoreApplication::translate("UI","Не удалось сохранить субтитры.");
+                if (!opts.value("cover").toString().isEmpty() && !m_coverSaved)
+                    missing << QCoreApplication::translate("UI","Не удалось сохранить обложку.");
+                success=missing.isEmpty();
+                if (!success) m_downloadError=missing.join(" ");
+            }
+            if (!cancelled) updateTask(m_active,{{"state",success?"Готово":"Ошибка"},
+                {"progress",success?100.0:m_tasks.at(m_active).toMap().value("progress")},
+                {"error",success?QString():m_downloadError.right(500)}});
         }
         m_active=-1;m_ignoreDownloadResult=false;startNext();
     });
@@ -273,6 +322,26 @@ MediaBackend::MediaBackend(QObject *parent):QObject(parent),m_db(QSqlDatabase::a
         }
     });
     startNext();
+}
+
+void MediaBackend::readClipProgress(const QString &line) {
+    bool ok=false;
+    if (line.startsWith("total_size=")) {
+        const auto bytes=line.mid(11).toLongLong(&ok);
+        if (ok && bytes>m_clipBytes) m_clipBytes=bytes;
+        return;
+    }
+    if (!line.startsWith("out_time_us=")) return;
+    const auto elapsed=line.mid(12).toLongLong(&ok);
+    if (!ok || elapsed<=0) return;
+    // FFmpeg timestamps start at zero for the selected range. Only a successful
+    // process exit may finish the task, even if the last packet overshoots.
+    const auto position=qMin(elapsed,m_clipDurationUs);
+    const double percent=qMin(99.0,100.0*position/m_clipDurationUs);
+    const auto task=m_tasks.at(m_active).toMap();
+    if (task.value("processing").toBool() || percent<task.value("progress").toDouble()) return;
+    updateTask(m_active,{{"progress",percent},{"clipBytes",m_clipBytes},
+        {"clipElapsed",FormatSelector::describeDuration(int(position/1000000))}});
 }
 
 QVariantList MediaBackend::changelog() const {
@@ -787,9 +856,31 @@ QVariantList MediaBackend::audioSources() const {
     return m_audios.isEmpty() ? FormatSelector::audios(m_info,FormatSelector::systemLanguage(),true) : m_audios;
 }
 
-void MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool videoOnly) {
+QVariantMap MediaBackend::clipRange(const QString &from,const QString &to) const {
+    return ExportPlan::range(from,to,m_video.value("clipLimit").toInt());
+}
+
+bool MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool videoOnly,const QVariantMap &options) {
     const bool audioOnly=videoId.isEmpty() && !audioId.isEmpty();
     const bool extract=audioOnly && m_audios.isEmpty();
+    const int limit=m_video.value("clipLimit").toInt();
+    const auto plan=ExportPlan::parse(options,audioOnly,limit);
+    const auto error=plan.checkSource(m_video);
+    if (!error.isEmpty()) {setError(error);return false;}
+    if (plan.needsFFmpeg() && resolvedFFmpegPath().isEmpty()) {
+        setError(QCoreApplication::translate("UI","Для этих параметров установите FFmpeg и ffprobe в настройках."));
+        return false;
+    }
+    if (!validUrl(m_video.value("url").toString())) {setError(QCoreApplication::translate("UI","Не удалось определить адрес видео."));return false;}
+    if (!QFileInfo(m_folder).isDir() || !QFileInfo(m_folder).isWritable()) {setError(QCoreApplication::translate("UI","Папка недоступна для записи."));return false;}
+    setError({});
+    if (plan.extrasOnly) {
+        auto task=urlTask(m_video.value("url").toString());
+        task.insert("title",m_video.value("title"));
+        task.insert("thumbnail",m_video.value("thumbnail"));
+        task.insert("exportOptions",options);
+        return appendTasks({task});
+    }
     Selection selection;
     QVariantMap track;
     if (videoOnly) {
@@ -798,7 +889,7 @@ void MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool vi
         }
         if (track.isEmpty() || !audioId.isEmpty()) {
             setError(QCoreApplication::translate("UI","Выбранный видеоформат недоступен."));
-            return;
+            return false;
         }
         selection.videoId=videoId;
         selection.estimatedBytes=track.value("bytes").toLongLong();
@@ -808,17 +899,16 @@ void MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool vi
         }
         if (track.isEmpty()) {
             setError(QCoreApplication::translate("UI","Выбранная аудиодорожка недоступна. Загрузка остановлена без замены дорожки."));
-            return;
+            return false;
         }
         selection.audioId=audioId;
         selection.estimatedBytes=track.value("bytes").toLongLong();
     } else selection=FormatSelector::select(m_info,videoId,audioId);
-    if (!selection.error.isEmpty()) {setError(selection.error);return;}
-    if (!validUrl(m_video.value("url").toString())) {setError(QCoreApplication::translate("UI","Не удалось определить адрес видео."));return;}
-    if (!QFileInfo(m_folder).isWritable()) {setError(QCoreApplication::translate("UI","Папка недоступна для записи."));return;}
+    if (!selection.error.isEmpty()) {setError(selection.error);return false;}
     const QStorageInfo storage(m_folder);
-    if (selection.estimatedBytes>0 && storage.isValid() && storage.bytesAvailable()<selection.estimatedBytes*1.1) {
-        setError(QCoreApplication::translate("UI","Недостаточно свободного места для выбранного формата."));return;
+    const double portion=plan.end>0 ? double(plan.end-plan.start)/limit : 1.0;
+    if (selection.estimatedBytes>0 && storage.isValid() && storage.bytesAvailable()<selection.estimatedBytes*portion*1.1) {
+        setError(QCoreApplication::translate("UI","Недостаточно свободного места для выбранного формата."));return false;
     }
     QVariantMap t{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},
         {"folder",m_folder},{"url",m_video.value("url")},{"title",m_video.value("title")},
@@ -847,11 +937,27 @@ void MediaBackend::enqueue(const QString &videoId,const QString &audioId,bool vi
             break;
         }
     }
-    appendTasks({t});
+    if (plan.enabled()) {
+        t.insert("exportOptions",options);
+        if (plan.end>0) {
+            t.insert("clipLimit",limit);
+            t.insert("duration",FormatSelector::describeDuration(plan.end-plan.start));
+        }
+        if (!plan.format.isEmpty()) {
+            t.insert("ext",plan.format.toUpper());
+            if (audioOnly) t.insert("audioRate",plan.rate);
+        }
+    }
+    return appendTasks({t});
 }
 void MediaBackend::updateTask(int index,const QVariantMap &changes) {
     if (index<0 || index>=m_tasks.size()) return;
     QVariantMap t=m_tasks[index].toMap();
+    if (changes.contains("state")) {
+        t.remove("processing");
+        t.remove("clipElapsed");
+        t.remove("clipBytes");
+    }
     for (auto it=changes.cbegin();it!=changes.cend();++it) t.insert(it.key(),it.value());
     m_tasks[index]=t;
     if (changes.contains("state") || changes.contains("error")) saveTask(index);
@@ -925,7 +1031,14 @@ void MediaBackend::startNext() {
         }
         const bool audioOnly=t.value("audioOnly").toBool();
         const bool videoOnly=t.value("videoOnly").toBool();
-        const QString output=videoOnly ? "%(title).170B [%(id)s] [silent-%(format_id)s].%(ext)s"
+        const auto plan=ExportPlan::parse(t.value("exportOptions").toMap(),audioOnly,t.value("clipLimit").toInt());
+        if (!plan.error.isEmpty() || (plan.needsFFmpeg() && resolvedFFmpegPath().isEmpty())) {
+            updateTask(i,{{"state","Ошибка"},{"error",plan.error.isEmpty() ?
+                QCoreApplication::translate("UI","Для этих параметров установите FFmpeg и ffprobe в настройках.") : plan.error}});
+            continue;
+        }
+        const QString output=plan.enabled() ? plan.outputTemplate(audioOnly,videoOnly)
+            : videoOnly ? "%(title).170B [%(id)s] [silent-%(format_id)s].%(ext)s"
             : audioOnly ? "%(title).170B [%(id)s] [audio-%(format_id)s].%(ext)s"
             : t.contains("targetHeight") ? "%(title).120B [%(id)s].%(ext)s" : "%(title).200B [%(id)s].%(ext)s";
         QStringList args={"--newline","--progress","--no-playlist","--continue","--no-overwrites",
@@ -933,7 +1046,10 @@ void MediaBackend::startNext() {
             "--progress-template","download:KD_PROGRESS:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.tmpfilename)j|%(progress.filename)j",
             "--paths",folder,"--output",output};
         const QString v=t.value("videoId").toString(),a=t.value("audioId").toString();
-        if (videoOnly) {
+        if (plan.extrasOnly) {
+            // --skip-download does not need a video or audio format selection.
+            args << "--ignore-config";
+        } else if (videoOnly) {
             const bool strip=t.value("stripAudio").toBool();
             const auto ffmpeg=resolvedFFmpegPath();
             if (strip && ffmpeg.isEmpty()) {
@@ -941,7 +1057,7 @@ void MediaBackend::startNext() {
                 continue;
             }
             args << "--ignore-config" << "--format" << (strip ? v : v+"[acodec=none]");
-            if (strip) {
+            if (strip && plan.format.isEmpty()) {
                 // A different container forces VideoRemuxer to run even for MKV input.
                 args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath()
                      << "--remux-video" << "mkv>mp4/mkv"
@@ -956,7 +1072,7 @@ void MediaBackend::startNext() {
             }
             // Never fall back to video if the selected stream disappears.
             args << "--ignore-config" << "--format" << (extract ? a : a+"[vcodec=none]");
-            if (extract) args << "--extract-audio" << "--audio-format" << "best";
+            if (extract && plan.format.isEmpty()) args << "--extract-audio" << "--audio-format" << "best";
             if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
         } else if (!v.isEmpty()) {
             args << "--format" << (a.isEmpty()?v:v+"+"+a);
@@ -973,13 +1089,28 @@ void MediaBackend::startNext() {
             args << "--format" << (ffmpeg.isEmpty()?"b":"bv*+ba/b");
             if (!ffmpeg.isEmpty()) args << "--ffmpeg-location" << QFileInfo(ffmpeg).absolutePath();
         }
+        if (plan.enabled()) {
+            if (!args.contains("--ignore-config")) args << "--ignore-config";
+            if (plan.needsFFmpeg() && !args.contains("--ffmpeg-location"))
+                args << "--ffmpeg-location" << QFileInfo(resolvedFFmpegPath()).absolutePath();
+            args << plan.arguments(audioOnly,t.value("stripAudio").toBool());
+            if (!plan.format.isEmpty())
+                args << "--print" << "post_process:KD_PROCESS:%(id)j";
+        }
         args << ytRuntimeArguments() << t.value("url").toString();
         m_active=i;m_nextIndex=(i+1)%count;m_ignoreDownloadResult=false;
         m_downloadError.clear();m_progressBuffer.clear();
         m_reportedPaths.clear();
+        m_coverSaved=m_subtitleSaved=false;
         m_downloadStarted=QDateTime::currentMSecsSinceEpoch();
-        updateTask(i,{{"state","Загрузка"},{"error",QString()}});
-        m_download.setProgram(tool);m_download.setArguments(args);m_download.start();m_downloadTimeout.start();return;
+        m_clipDurationUs=qint64(plan.end-plan.start)*1000000;
+        m_clipBytes=0;
+        QVariantMap starting{{"state","Загрузка"},{"error",QString()}};
+        if (m_clipDurationUs) starting.insert("progress",0.0);
+        updateTask(i,starting);
+        m_download.setProgram(tool);m_download.setArguments(args);m_download.start();
+        m_downloadTimeout.start(plan.end>0 ? 2*60*60*1000 : 180000);
+        return;
     }
 }
 void MediaBackend::cancel(int index) {
@@ -1064,6 +1195,9 @@ void MediaBackend::stopAll() {
         QVariantMap t=m_tasks.at(i).toMap();
         if (t.value("state")!="В очереди" && t.value("state")!="Загрузка") continue;
         t.insert("state",QStringLiteral("Приостановлено"));
+        t.remove("processing");
+        t.remove("clipElapsed");
+        t.remove("clipBytes");
         t.insert("speed",QString());
         t.insert("eta",QString());
         m_tasks[i]=t;

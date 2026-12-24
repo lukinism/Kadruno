@@ -204,6 +204,61 @@ ApplicationWindow {
     }
     readonly property bool audioSourceOnly: !backend.videoFormats.length && backend.audioFormats.length > 0
     property string outputMode: "both"
+    property var exportOptions: ({})
+    onOutputModeChanged: exportOptions=Object.assign({},exportOptions,{format:"",rate:0})
+    Connections {
+        target: backend
+        function onVideoChanged() { window.exportOptions={} }
+    }
+    function exportSummary(options,includeFormat) {
+        if (!options) return ""
+        const parts=[]
+        if (includeFormat && options.format)
+            parts.push(containerName(options.format)+(options.rate ? " "+rateLabel(options.rate) : ""))
+        if (options.clip) parts.push(options.from+" – "+options.to)
+        if (options.subtitle) {
+            const lang=options.subtitle.split(":")[1]
+            const kind=options.subtitle.startsWith("auto:") ? qsTranslate("UI","Авто")+" " : ""
+            parts.push(kind+lang+" "+(options.subFormat==="original" ? qsTranslate("UI","Субтитры") : options.subFormat.toUpperCase()))
+        }
+        if (options.cover)
+            parts.push(qsTranslate("UI","Обложка")+(options.cover==="original" ? "" : " "+options.cover.toUpperCase()))
+        return parts.join("   ·   ")
+    }
+    function taskPercentage(t) {
+        if (t.state==="Загрузка" && t.exportOptions?.clip) {
+            if (!t.clipElapsed) return "…"
+            if (t.progress<1) return "<1%"
+        }
+        return Math.round(t.progress || 0)+"%"
+    }
+    function clipStatus(t) {
+        if (t.processing) return qsTranslate("UI","Обработка")
+        if (!t.clipElapsed) return qsTranslate("UI","Подготовка фрагмента…")
+        return [qsTranslate("UI","Фрагмент %1").arg(taskPercentage(t)),
+                t.clipElapsed+" / "+t.duration, t.clipBytes>=1024 ? formatSize(t.clipBytes) : ""]
+                .filter(Boolean).join("   ·   ")
+    }
+    function taskSummary(t) {
+        const options=t.exportOptions
+        const result=[]
+        if (!options?.extrasOnly) {
+            if (t.audioOnly) result.push(qsTranslate("UI","Только аудио"))
+            else {
+                if (t.videoOnly) result.push(qsTranslate("UI","Без звука"))
+                result.push(stateLabel(t.quality) || qsTranslate("UI","Видео"))
+            }
+            result.push(containerName(t.ext || "") || qsTranslate("UI","Авто"))
+            if (t.audioOnly && t.audioRate) result.push(rateLabel(t.audioRate))
+            if (!t.audioOnly && t.fps) result.push(qsTranslate("UI","%1 кадров/с").arg(t.fps))
+        }
+        result.push(exportSummary(options,false))
+        if (t.state==="Загрузка" && t.processing) result.push(qsTranslate("UI","Обработка"))
+        else if (t.state==="Загрузка" && options?.clip && !t.clipElapsed)
+            result.push(qsTranslate("UI","Подготовка фрагмента…"))
+        else result.push(stateLabel(t.state))
+        return result.filter(Boolean).join("   ·   ")
+    }
     readonly property bool audioOnly: audioSourceOnly || outputMode==="audio"
     readonly property bool videoOnly: !audioSourceOnly && outputMode==="video"
     readonly property bool stripAudio: videoOnly && !!currentVideo()?.hasAudio
@@ -587,9 +642,16 @@ ApplicationWindow {
     }
 
     footer: Rectangle {
+        id: statusBar
+        readonly property var clip: backend.tasks.find(t => t.state==="Загрузка" && t.exportOptions?.clip)
         implicitHeight: 48
         color: window.chrome
         border.color: window.line
+        Rectangle {
+            visible: !!statusBar.clip && !backend.queuePaused
+            height: 2; color: window.accent
+            width: parent.width*(statusBar.clip?.progress || 0)/100
+        }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 28
@@ -599,8 +661,14 @@ ApplicationWindow {
             Label { text: qsTranslate("UI","Активных задач: ") + window.activeCount(); color: window.muted; font.pixelSize: 12 }
             Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: window.line }
             Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: 4; color: backend.queuePaused ? window.warning : window.activeCount() > 0 ? window.warning : window.success }
-            Label { text: backend.queuePaused ? qsTranslate("UI","Загрузки на паузе") : window.activeCount() > 0 ? qsTranslate("UI","Идёт загрузка") : qsTranslate("UI","Готово к загрузке"); color: window.muted; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
+            Label {
+                id: footerStatus
+                Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                text: backend.queuePaused ? qsTranslate("UI","Загрузки на паузе")
+                      : statusBar.clip ? window.clipStatus(statusBar.clip)
+                      : window.activeCount() > 0 ? qsTranslate("UI","Идёт загрузка") : qsTranslate("UI","Готово к загрузке")
+                color: statusBar.clip ? window.accentInk : window.muted; font.pixelSize: 12
+            }
             Label { text: backend.analyzing ? qsTranslate("UI","Анализ ссылки…") : ""; color: window.muted }
             Label { visible: backend.channelScanning; text: qsTranslate("UI","Получаем список…"); color: window.muted }
         }
@@ -887,9 +955,19 @@ ApplicationWindow {
                 UiIcon { name: "folder"; Layout.preferredWidth: 18; Layout.preferredHeight: 18; tint: window.muted }
                 Label { text: qsTranslate("UI","Папка сохранения"); color: window.muted; font.pixelSize: 15 }
                 Item { Layout.fillWidth: true }
+                QueueActionButton {
+                    id: exportButton
+                    iconName: "settings"
+                    text: qsTranslate("UI","Параметры загрузки")
+                    enabled: !!backend.video.sourceUrl && urlInput.text.trim()===backend.video.sourceUrl && !backend.analyzing
+                    onClicked: exportPopup.open()
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTranslate("UI","Конвертация, субтитры, обложка и фрагмент")
+                }
                 Label {
                     id: estimatedSizeLabel
-                    visible: window.audioOnly ? !!window.currentAudio() && !window.extractAudio : !!window.currentVideo() && !window.stripAudio
+                    visible: !window.exportOptions.clip && !window.exportOptions.format &&
+                             (window.audioOnly ? !!window.currentAudio() && !window.extractAudio : !!window.currentVideo() && !window.stripAudio)
                     text: window.estimatedSize()
                     color: window.accentInk; font.pixelSize: 14; font.weight: Font.DemiBold
                 }
@@ -947,14 +1025,16 @@ ApplicationWindow {
                         }
                     }
                     onClicked: backend.enqueue(window.audioOnly ? "" : window.currentVideo().id,
-                                               window.videoOnly || window.integratedAudio ? "" : window.currentAudio().id, window.videoOnly)
+                                               window.videoOnly || window.integratedAudio ? "" : window.currentAudio().id,
+                                               window.videoOnly,window.exportOptions)
                 }
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 visible: window.audioOnly ? !!backend.video.sourceUrl : !!window.currentVideo()
-                text: window.videoOnly
+                readonly property string summary: window.exportSummary(window.exportOptions,true)
+                text: summary || (window.videoOnly
                       ? !window.stripAudio ? qsTranslate("UI","Будет загружен только видеопоток.")
                         : backend.resolvedFFmpegPath ? qsTranslate("UI","FFmpeg удалит звук без перекодирования видео. Формат файла — %1.").arg(window.currentVideo().ext.toLowerCase()==="mkv" ? "MP4" : "MKV")
                         : qsTranslate("UI","Чтобы убрать звук, установите FFmpeg и ffprobe в настройках.")
@@ -964,8 +1044,8 @@ ApplicationWindow {
                           ? qsTranslate("UI","Звук встроен в видео. Kadruno загрузит видео, извлечёт звук через FFmpeg и удалит временный файл.")
                           : qsTranslate("UI","Для извлечения звука установите FFmpeg и ffprobe в настройках."))
                       : [window.containerName(window.currentAudio().container || ""),qsTranslate("UI","Только звук без перекодирования.")].filter(Boolean).join("  ·  ")
-                      : qsTranslate("UI","Доступны только исходные потоки. Итоговый контейнер зависит от совместимости видео и аудио.")
-                color: window.muted; font.pixelSize: 11
+                      : qsTranslate("UI","Итоговый контейнер зависит от совместимости видео и аудио. Другой формат можно выбрать в параметрах загрузки."))
+                color: summary ? window.accentInk : window.muted; font.pixelSize: summary ? 13 : 11
             }
             Item { Layout.preferredHeight: 3 }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
@@ -1031,6 +1111,8 @@ ApplicationWindow {
                 delegate: Rectangle {
                     id: taskCard
                     required property var modelData
+                    readonly property bool activeClip: !!modelData.task.exportOptions?.clip && modelData.task.state==="Загрузка"
+                    readonly property bool preparing: activeClip && !modelData.task.clipElapsed && !modelData.task.processing
                     Layout.fillWidth: true
                     Layout.preferredHeight: modelData.task.error ? 112 : 90
                     radius: 13; color: window.panel
@@ -1072,13 +1154,11 @@ ApplicationWindow {
                                         color: window.ink; font.pixelSize: 15
                                     }
                                     Label {
-                                        text: taskCard.modelData.task.audioOnly
-                                              ? [qsTranslate("UI","Только аудио"),window.containerName(taskCard.modelData.task.ext || ""),
-                                                 taskCard.modelData.task.audioRate ? window.rateLabel(taskCard.modelData.task.audioRate) : "",
-                                                 window.stateLabel(taskCard.modelData.task.state)].filter(Boolean).join("   ·   ")
-                                              : (taskCard.modelData.task.videoOnly ? qsTranslate("UI","Без звука")+"   ·   " : "") + (window.stateLabel(taskCard.modelData.task.quality) || qsTranslate("UI","Видео")) + "   ·   " + (window.containerName(taskCard.modelData.task.ext || "") || qsTranslate("UI","Авто")) +
-                                              (taskCard.modelData.task.fps ? "   ·   " + qsTranslate("UI","%1 кадров/с").arg(taskCard.modelData.task.fps) : "") +
-                                              "   ·   " + window.stateLabel(taskCard.modelData.task.state)
+                                        Layout.fillWidth: true; elide: Text.ElideMiddle
+                                        text: window.taskSummary(taskCard.modelData.task)
+                                        ToolTip.visible: summaryHover.hovered && truncated
+                                        ToolTip.text: text
+                                        HoverHandler { id: summaryHover }
                                         color: window.muted; font.pixelSize: 12
                                     }
                                     Item { Layout.preferredHeight: 2 }
@@ -1091,10 +1171,22 @@ ApplicationWindow {
                                             implicitHeight: 7
                                             Rectangle {
                                                 objectName: "taskProgressFill"
+                                                visible: !taskCard.preparing
                                                 width: parent.width * taskProgress.position
                                                 height: parent.height
                                                 radius: 4
                                                 color: window.accent
+                                            }
+                                            Rectangle {
+                                                visible: taskCard.preparing
+                                                width: parent.width*0.24; height: parent.height
+                                                radius: 4; color: window.accent
+                                                SequentialAnimation on x {
+                                                    running: taskCard.preparing
+                                                    loops: Animation.Infinite
+                                                    NumberAnimation { to: taskProgress.availableWidth*0.76; duration: 950; easing.type: Easing.InOutSine }
+                                                    NumberAnimation { to: 0; duration: 950; easing.type: Easing.InOutSine }
+                                                }
                                             }
                                         }
                                     }
@@ -1105,13 +1197,25 @@ ApplicationWindow {
                                     }
                                 }
                                 ColumnLayout {
-                                    spacing: 3; Layout.preferredWidth: 88
+                                    spacing: 3; Layout.preferredWidth: taskCard.activeClip ? 122 : 88
                                     Label {
                                         Layout.alignment: Qt.AlignRight
-                                        text: Math.round(taskCard.modelData.task.progress || 0) + "%"
+                                        text: window.taskPercentage(taskCard.modelData.task)
                                         color: window.muted; font.pixelSize: 15
                                     }
-                                    Label { Layout.alignment: Qt.AlignRight; text: taskCard.modelData.task.speed || ""; color: window.muted; font.pixelSize: 11 }
+                                    Label {
+                                        Layout.alignment: Qt.AlignRight
+                                        visible: taskCard.activeClip && !!taskCard.modelData.task.clipElapsed
+                                        text: (taskCard.modelData.task.clipElapsed || "")+" / "+(taskCard.modelData.task.duration || "")
+                                        color: window.secondary; font.pixelSize: 11
+                                    }
+                                    Label {
+                                        Layout.alignment: Qt.AlignRight
+                                        text: taskCard.activeClip && taskCard.modelData.task.clipBytes>=1024
+                                              ? window.formatSize(taskCard.modelData.task.clipBytes)
+                                              : taskCard.modelData.task.speed || ""
+                                        color: window.muted; font.pixelSize: 11
+                                    }
                                 }
                             }
                         }
@@ -1333,6 +1437,261 @@ ApplicationWindow {
                     Layout.preferredHeight: 35; horizontalPadding: 16
                     onClicked: { backend.clearHistory(includePaused.checked, deleteFromDisk.checked ? clearHistoryPopup.files : []); clearHistoryPopup.close() }
                     background: Rectangle { radius: 9; color: !confirmClearHistory.enabled ? window.inset : confirmClearHistory.hovered ? "#965162" : "#784454" }
+                }
+            }
+        }
+    }
+
+    component ExportLabel: Label {
+        color: window.muted; font.pixelSize: 13
+    }
+    component ExportCombo: StyledCombo {
+        Layout.fillWidth: true; Layout.preferredHeight: 39; Layout.minimumWidth: 0
+        font.pixelSize: 14
+        delegate: ItemDelegate {
+            required property var modelData
+            required property int index
+            width: ListView.view.width
+            height: 36
+            contentItem: Text {
+                text: modelData.label; textFormat: Text.PlainText
+                elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                color: window.ink; font.pixelSize: 14
+            }
+            background: Rectangle { radius: 7; color: parent.hovered ? window.hover : window.field }
+        }
+        function select(value) {
+            currentIndex=Math.max(0,model.findIndex(entry => entry.value===value))
+        }
+    }
+
+    Popup {
+        id: exportPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(640,window.width-40); height: Math.min(486,window.height-30)
+        padding: 22; modal: true; focus: true
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 16; color: window.popup; border.color: window.strongLine }
+        readonly property bool hasTracks: (backend.video.subtitles || []).length>0
+        readonly property bool hasCover: !!backend.video.thumbnail
+        readonly property bool hasExtras: !!subtitleChoice.currentValue || !!coverChoice.currentValue
+        readonly property bool extraConversion: (!!subtitleChoice.currentValue && subtitleFormat.currentValue!=="original") ||
+                                                (!!coverChoice.currentValue && coverChoice.currentValue!=="original")
+        readonly property bool needsTools: extraConversion || !!outputFormat.currentValue || clipToggle.checked
+        readonly property var range: visible && clipToggle.checked ? backend.clipRange(clipFrom.text,clipTo.text) : ({})
+        readonly property string problem: range.error || (needsTools && !backend.resolvedFFmpegPath
+            ? qsTranslate("UI","Для этих параметров установите FFmpeg и ffprobe в настройках.") : "")
+        function timeText(value) {
+            const s=Math.round(value)
+            return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,"0")).join(":")
+        }
+        function restore(o) {
+            outputFormat.select(o.format || "")
+            mp3Rate.select(o.rate || 192)
+            subtitleChoice.select(o.subtitle || "")
+            subtitleFormat.select(o.subFormat || (backend.resolvedFFmpegPath ? "srt" : "original"))
+            coverChoice.select(o.cover || "")
+            clipToggle.checked=!!o.clip
+            clipFrom.text=o.from || "00:00:00"
+            clipTo.text=o.to || (backend.video.clipLimit ? backend.video.duration : "")
+        }
+        function options(only) {
+            const clip=!only && clipToggle.checked
+            return {format:only ? "" : outputFormat.currentValue,
+                    rate:!only && outputFormat.currentValue==="mp3" ? mp3Rate.currentValue : 0,
+                    clip:clip, from:clip ? clipFrom.text.trim() : "", to:clip ? clipTo.text.trim() : "",
+                    subtitle:subtitleChoice.currentValue, subFormat:subtitleChoice.currentValue ? subtitleFormat.currentValue : "",
+                    cover:coverChoice.currentValue, extrasOnly:only}
+        }
+        onAboutToShow: restore(window.exportOptions)
+        ColumnLayout {
+            anchors.fill: parent; spacing: 10
+            RowLayout {
+                Layout.fillWidth: true; spacing: 12
+                Rectangle {
+                    Layout.preferredWidth: 42; Layout.preferredHeight: 42
+                    radius: 12; color: window.accentSoft
+                    UiIcon { anchors.centerIn: parent; name: "settings"; size: 23; tint: window.accentInk }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 3
+                    Label {
+                        text: qsTranslate("UI","Параметры загрузки")
+                        font.pixelSize: 20; font.bold: true; color: window.ink
+                    }
+                    ExportLabel {
+                        Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+                        text: backend.video.title || backend.video.sourceUrl || ""
+                    }
+                }
+                DialogButton {
+                    text: qsTranslate("UI","Сбросить")
+                    onClicked: exportPopup.restore({})
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: window.line }
+            GridLayout {
+                Layout.fillWidth: true; columns: 3; columnSpacing: 12; rowSpacing: 10
+                ExportLabel { text: window.audioOnly ? qsTranslate("UI","Формат аудио") : qsTranslate("UI","Формат видео") }
+                ExportCombo {
+                    id: outputFormat
+                    Layout.columnSpan: currentValue==="mp3" ? 1 : 2
+                    model: [{label:qsTranslate("UI","Исходный формат"),value:""}].concat(
+                        (window.audioOnly ? ["mp3","m4a","opus","wav","flac"] : ["mp4","mkv","webm"])
+                        .map(f => ({label:window.containerName(f),value:f})))
+                }
+                ExportCombo {
+                    id: mp3Rate
+                    visible: outputFormat.currentValue==="mp3"
+                    Layout.preferredWidth: 148
+                    model: [128,192,256,320].map(r => ({label:window.rateLabel(r),value:r}))
+                    Accessible.name: qsTranslate("UI","Битрейт MP3")
+                }
+                ExportLabel { text: qsTranslate("UI","Субтитры") }
+                ExportCombo {
+                    id: subtitleChoice
+                    enabled: exportPopup.hasTracks
+                    Layout.preferredWidth: 295
+                    model: [{label:exportPopup.hasTracks ? qsTranslate("UI","Не скачивать") : qsTranslate("UI","Субтитров нет"),value:""}]
+                        .concat((backend.video.subtitles || []).map(s => ({
+                            label:s.name+(s.automatic ? qsTranslate("UI"," · авто") : ""),value:s.value})))
+                }
+                ExportCombo {
+                    id: subtitleFormat
+                    enabled: !!subtitleChoice.currentValue
+                    Layout.preferredWidth: 148
+                    model: [{label:"SRT",value:"srt"},{label:"VTT",value:"vtt"},
+                            {label:qsTranslate("UI","Оригинал"),value:"original"}]
+                }
+                ExportLabel { text: qsTranslate("UI","Обложка") }
+                ExportCombo {
+                    id: coverChoice
+                    enabled: exportPopup.hasCover
+                    Layout.columnSpan: 2
+                    model: [{label:exportPopup.hasCover ? qsTranslate("UI","Не скачивать") : qsTranslate("UI","Обложки нет"),value:""},
+                            {label:qsTranslate("UI","Исходный формат"),value:"original"},{label:"JPG",value:"jpg"},{label:"PNG",value:"png"}]
+                }
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: window.line }
+            RowLayout {
+                Layout.fillWidth: true
+                StyledCheckBox {
+                    id: clipToggle
+                    text: qsTranslate("UI","Скачать фрагмент")
+                    enabled: backend.video.clipLimit>0
+                    font.pixelSize: 14; font.weight: Font.DemiBold
+                }
+                Item { Layout.fillWidth: true }
+                ExportLabel {
+                    text: !clipToggle.enabled ? qsTranslate("UI","Нужна запись с известной длительностью")
+                          : exportPopup.range.duration ? qsTranslate("UI","Длительность %1").arg(exportPopup.range.duration)
+                          : backend.video.duration || ""
+                    color: clipToggle.checked ? window.accentInk : window.muted
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 12
+                enabled: clipToggle.checked
+                ExportLabel { id: startTimeLabel; text: qsTranslate("UI","Начало") }
+                ChannelDateField {
+                    id: clipFrom; placeholderText: "00:00:00"
+                    Accessible.name: startTimeLabel.text
+                    Layout.fillWidth: true; Layout.preferredHeight: 38
+                    maximumLength: 14
+                }
+                ExportLabel { id: endTimeLabel; text: qsTranslate("UI","Конец") }
+                ChannelDateField {
+                    id: clipTo; placeholderText: "00:00:00"
+                    Accessible.name: endTimeLabel.text
+                    Layout.fillWidth: true; Layout.preferredHeight: 38
+                    maximumLength: 14
+                }
+            }
+            RangeSlider {
+                id: clipSlider
+                Layout.fillWidth: true; Layout.preferredHeight: 24
+                enabled: clipToggle.checked && !!exportPopup.range.duration
+                padding: 0; from: 0; to: Math.max(1,backend.video.clipLimit || 1)
+                stepSize: 1; snapMode: RangeSlider.SnapAlways
+                first.value: enabled ? exportPopup.range.start : 0
+                second.value: enabled ? exportPopup.range.end : to
+                first.onMoved: {
+                    clipFrom.text=exportPopup.timeText(Math.min(first.value,second.value-1))
+                    if (first.value>=second.value) setValues(second.value-1,second.value)
+                }
+                second.onMoved: {
+                    clipTo.text=exportPopup.timeText(Math.max(second.value,first.value+1))
+                    if (second.value<=first.value) setValues(first.value,first.value+1)
+                }
+                background: Rectangle {
+                    x: 8; y: (clipSlider.height-height)/2
+                    width: clipSlider.width-16; height: 5; radius: 2.5; color: window.inset
+                    Rectangle {
+                        visible: clipSlider.enabled
+                        x: parent.width*clipSlider.first.position
+                        width: parent.width*(clipSlider.second.position-clipSlider.first.position)
+                        height: parent.height; radius: 2.5; color: window.accent
+                    }
+                }
+                first.handle: Rectangle {
+                    x: clipSlider.first.position*(clipSlider.width-width)
+                    y: (clipSlider.height-height)/2
+                    implicitWidth: 16; implicitHeight: 16; radius: 8
+                    color: clipSlider.enabled ? window.primary : window.strongLine
+                    border.color: activeFocus ? window.ink : window.popup; border.width: 2
+                }
+                second.handle: Rectangle {
+                    x: clipSlider.second.position*(clipSlider.width-width)
+                    y: (clipSlider.height-height)/2
+                    implicitWidth: 16; implicitHeight: 16; radius: 8
+                    color: clipSlider.enabled ? window.primary : window.strongLine
+                    border.color: activeFocus ? window.ink : window.popup; border.width: 2
+                }
+            }
+            ExportLabel {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                font.pixelSize: 12; color: exportPopup.problem ? window.dangerInk : window.muted
+                text: exportPopup.problem || (clipToggle.checked && subtitleChoice.currentValue
+                      ? qsTranslate("UI","Субтитры сохранятся для всей записи с исходными отметками времени.")
+                      : clipToggle.checked ? qsTranslate("UI","Задайте начало и конец в секундах, ММ:СС или ЧЧ:ММ:СС.")
+                      : window.audioOnly ? qsTranslate("UI","При конвертации FFmpeg обработает выбранную аудиодорожку.")
+                      : qsTranslate("UI","Для MP3 и других аудиоформатов выберите «Только аудио» в главном окне."))
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10
+                DialogButton {
+                    id: extrasButton
+                    visible: exportPopup.hasExtras
+                    text: subtitleChoice.currentValue && coverChoice.currentValue ? qsTranslate("UI","Только субтитры и обложка")
+                        : subtitleChoice.currentValue ? qsTranslate("UI","Только субтитры") : qsTranslate("UI","Только обложка")
+                    enabled: !exportPopup.extraConversion || !!backend.resolvedFFmpegPath
+                    onClicked: {
+                        backend.enqueue("","",false,exportPopup.options(true))
+                        exportPopup.close()
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                DialogButton {
+                    text: qsTranslate("UI","Отмена")
+                    onClicked: exportPopup.close()
+                }
+                Button {
+                    id: applyExport
+                    text: qsTranslate("UI","Применить")
+                    enabled: !exportPopup.problem
+                    font.pixelSize: 13; font.weight: Font.DemiBold
+                    Layout.preferredHeight: 35; horizontalPadding: 18
+                    palette.buttonText: "white"
+                    onClicked: {
+                        window.exportOptions=exportPopup.options(false)
+                        exportPopup.close()
+                    }
+                    background: Rectangle {
+                        radius: 9
+                        color: !applyExport.enabled ? window.inset : applyExport.hovered ? window.primaryHover : window.primary
+                    }
                 }
             }
         }

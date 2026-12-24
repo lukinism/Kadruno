@@ -6,19 +6,19 @@
 <p align="center"><a href="README.md">Русский</a> · <strong>English</strong> · <a href="https://github.com/lukinism/Kadruno/issues">Report an issue</a></p>
 
 <p align="center">
-  <strong>Download Kadruno 0.7.0</strong><br>
-  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-win-x64.zip">Windows x64 · ZIP</a> ·
-  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> ·
-  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/Kadruno-0.7.0-macos-x86_64.dmg">Mac Intel · DMG</a><br>
-  <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.7.0">Release notes</a> ·
-  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.7.0/SHA256SUMS.txt">SHA-256 checksums</a>
+  <strong>Download Kadruno 0.8.0</strong><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.8.0/Kadruno-0.8.0-win-x64.zip">Windows x64 · ZIP</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.8.0/Kadruno-0.8.0-macos-arm64.dmg">Mac Apple Silicon · DMG</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.8.0/Kadruno-0.8.0-macos-x86_64.dmg">Mac Intel · DMG</a><br>
+  <a href="https://github.com/lukinism/Kadruno/releases/tag/v0.8.0">Release notes</a> ·
+  <a href="https://github.com/lukinism/Kadruno/releases/download/v0.8.0/SHA256SUMS.txt">SHA-256 checksums</a>
 </p>
 
 **Kadruno** is a Windows and macOS app for saving videos with or without sound and downloading individual audio tracks. Choose the resolution, frame rate, language, codec and bitrate. Kadruno uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to download individual files and entire channels and [FFmpeg](https://ffmpeg.org/) to process video and audio.
 
-## What’s new in 0.7.0
+## What’s new in 0.8.0
 
-On Windows and macOS, you can now [download videos from a channel or playlist](#channels-and-playlists) starting on a specific date or within a date range. Preview the list, filter regular videos, Shorts and archived streams, select individual videos and estimate the total download size.
+After analyzing a single URL, open [Download options](#download-options-in-080) to convert video or audio, save subtitles and covers, or download a clip. The queue and status bar show the clip’s progress, processed time and current file size.
 
 **Windows**
 
@@ -55,11 +55,28 @@ For a single URL, enable **Video only**, select the quality and click **Download
 
 ## How to save audio only
 
-For a single link, enable **Audio only**, choose the track, codec and bitrate, then click **Download audio**. Separate audio streams keep their original format without re-encoding. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe.
+For a single link, enable **Audio only**, choose the track, codec and bitrate, then click **Download audio**. Separate audio streams keep their original format by default. For embedded audio, Kadruno temporarily downloads the video and extracts the sound using FFmpeg and ffprobe.
 
 ![Audio only with track and bitrate selection](docs/screenshots/audio-en.png)
 
-> Kadruno does not automatically convert audio to MP3. Only download content you have permission to save.
+> Only download content you have permission to save.
+
+## Download options in 0.8.0
+
+1. Paste a single URL, click **Analyze** and choose your streams. For MP3, select **Audio only** first.
+2. Open **Download options** next to the destination folder. Conversion and clipping require FFmpeg and ffprobe.
+3. Click **Apply**, then download. To get just subtitles or a cover, select them and click the corresponding button at the bottom left of the options dialog.
+
+| Option | Choices |
+| --- | --- |
+| Format | Keep the original format by default. Choose MP4, MKV or WebM for video, or MP3 (128, 192, 256 or 320 kbps), M4A, Opus, WAV or FLAC for audio. |
+| Subtitles | Save a track as a separate file in the original format, SRT or VTT. Automatic captions are marked “auto”. |
+| Cover | Keep the original image or convert it to JPG or PNG. |
+| Clip | For a recording with a known duration, drag the handles or enter seconds, `MM:SS` or `HH:MM:SS`. For example, `01:05` to `01:40` gives a 35-second clip. Subtitle files retain the full recording’s timestamps and text. |
+
+Each queued task keeps its own options. Analyzing a new link resets the selection. Track availability and cut accuracy depend on the source and codecs.
+
+![Audio conversion and clip selection](docs/screenshots/export-en.png)
 
 ## Channels and playlists
 
@@ -114,6 +131,8 @@ cmake --install build --config Release --prefix "$PWD/dist"
 Keep the `dist` directory structure intact when moving the app. If the QML scanner fails on a path containing non-ASCII characters, try a short path such as `C:\dev\Kadruno`.
 
 By default, CTest runs five suites without downloading tools. Queue tests use a temporary profile and move their own test files to the Recycle Bin. Optional network tests require `KADRUNO_NETWORK_TEST=1`; installer tests download tools into a separate Qt test profile.
+
+To test media export, put yt-dlp, ffmpeg and ffprobe on `PATH` and set `KADRUNO_MEDIA_TEST=1` before running CTest. The test creates a short recording and serves it over a local HTTP server.
 
 ## Windows release signing
 
